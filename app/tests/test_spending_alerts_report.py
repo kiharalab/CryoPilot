@@ -130,6 +130,20 @@ def test_estimates_use_each_kind_of_token_at_its_own_price():
     assert pricing.estimate("claude-sonnet-5-5", record) == pytest.approx(2 + 0.1 + 2.5 + 4 + 10)
 
 
+def test_gemini_bills_thinking_as_output_and_cache_reads_at_their_own_price():
+    usage = SimpleNamespace(
+        input_tokens=1_000_000,
+        input_tokens_details=SimpleNamespace(cached_tokens=400_000),
+        output_tokens=100_000,
+        output_tokens_details=SimpleNamespace(reasoning_tokens=60_000),
+    )
+    record = llm_client.usage_record(usage, "gemini-4-neon")
+    assert (record["input_tokens"], record["cached_tokens"], record["cache_write_tokens"], record["output_tokens"]) == (600_000, 400_000, 0, 100_000)
+    # Neon: $3 in, $0.15 cache read, $15 out, at any request size.
+    assert pricing.estimate("gemini-4-neon", record) == pytest.approx(0.6 * 3 + 0.4 * 0.15 + 0.1 * 15)
+    assert pricing.estimate("gemini-4-hydrogen", {"input_tokens": 1_000_000}) == pytest.approx(1.5)
+
+
 def test_openai_long_requests_cost_more_and_snapshots_have_the_model_price():
     short = pricing.estimate("gpt-5.5", {"input_tokens": 100_000, "output_tokens": 1000})
     assert short == pytest.approx(0.1 * 5 + 0.001 * 30)
@@ -147,9 +161,10 @@ def test_every_model_the_app_suggests_has_a_price():
     source = (REPO_ROOT / "app/frontend/src/features/setup/services.jsx").read_text()
     import re
 
-    lists = re.findall(r"export const (?:OPENAI|CLAUDE)_MODELS = \[(.*?)\]", source)
+    lists = re.findall(r"export const (?:OPENAI|CLAUDE|GEMINI)_MODELS = \[(.*?)\]", source)
+    assert len(lists) == 3
     suggested = re.findall(r"'([\w.-]+)'", " ".join(lists))
-    assert "gpt-6.1-sol" in suggested and "claude-opus-5-5" in suggested
+    assert "gpt-6.1-sol" in suggested and "claude-opus-5-5" in suggested and "gemini-4-neon" in suggested
     for model in suggested:
         assert pricing.price_for(model), model
 

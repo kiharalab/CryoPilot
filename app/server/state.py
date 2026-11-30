@@ -112,6 +112,10 @@ def anthropic_key() -> str:
     return credentials.get("anthropic_api_key")
 
 
+def gemini_key() -> str:
+    return credentials.get("gemini_api_key")
+
+
 def require_model_key(provider: str | None) -> None:
     """The API key a session's provider needs. Ollama needs none; a run without
     a recorded provider ran on OpenAI."""
@@ -121,6 +125,10 @@ def require_model_key(provider: str | None) -> None:
     if provider == "anthropic":
         if not anthropic_key():
             raise api_error(400, "Add your Anthropic API key in Settings to run a Claude model.", setup="anthropic")
+        return
+    if provider == "gemini":
+        if not gemini_key():
+            raise api_error(400, "Add your Gemini API key in Settings to run a Gemini model.", setup="gemini")
         return
     require_openai_key()
 
@@ -172,7 +180,7 @@ def driver_env(agent: str, *, guide: str | None = None, web_tools: bool = False)
     that agent uses (CryoSPARC for reconstruction, CryoZeta for modeling).
     Empty values are not exported."""
 
-    env = {"OPENAI_API_KEY": openai_key(), "ANTHROPIC_API_KEY": anthropic_key()}
+    env = {"OPENAI_API_KEY": openai_key(), "ANTHROPIC_API_KEY": anthropic_key(), "GEMINI_API_KEY": gemini_key()}
     if agent == "reconstruction":
         cryosparc = cryosparc_settings()
         env.update(

@@ -1,13 +1,13 @@
 // Settings controls: a settings row, the model field with suggestions, the
 // reasoning-effort picker, and a hook that saves a change and updates setup.
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { api } from '../../lib/api'
 import { cx } from '../../lib/cx'
 import { useApp } from '../../store/app'
 import { Input, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Segmented } from '../../components/ui'
 import { EFFORTS } from '../new/AgentChips'
-import { CLAUDE_MODELS, loadAccountModels, suggestedModels, supportsEffort } from '../setup/services'
+import { loadAccountModels, modelGroups, suggestedModels, supportsEffort } from '../setup/services'
 
 /** Saves a settings change and puts the new setup in the store. Throws after toasting on failure. */
 export function useSaveSettings() {
@@ -90,7 +90,7 @@ export function ModelInput({ id, value, onCommit, invalid, className }) {
     })
   }
 
-  const models = suggestedModels(accountModels)
+  const groups = modelGroups(suggestedModels(accountModels))
   const pick = (model) => {
     setText(model)
     commit(model)
@@ -131,19 +131,17 @@ export function ModelInput({ id, value, onCommit, invalid, className }) {
             <ChevronDown size={14} strokeWidth={1.75} />
           </button>
         </MenuTrigger>
-        <MenuContent align="end" className="w-[240px]">
-          <MenuLabel>OpenAI</MenuLabel>
-          {models.map((model) => (
-            <MenuItem key={model} checked={model === value} onSelect={() => pick(model)}>
-              <span className="font-mono text-[12.5px]">{model}</span>
-            </MenuItem>
-          ))}
-          <MenuSeparator />
-          <MenuLabel>Anthropic</MenuLabel>
-          {CLAUDE_MODELS.map((model) => (
-            <MenuItem key={model} checked={model === value} onSelect={() => pick(model)}>
-              <span className="font-mono text-[12.5px]">{model}</span>
-            </MenuItem>
+        <MenuContent align="end" className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-[240px] overflow-y-auto">
+          {groups.map((group, index) => (
+            <Fragment key={group.service}>
+              {index ? <MenuSeparator /> : null}
+              <MenuLabel>{group.label}</MenuLabel>
+              {group.models.map((model) => (
+                <MenuItem key={model} checked={model === value} onSelect={() => pick(model)}>
+                  <span className="font-mono text-[12.5px]">{model}</span>
+                </MenuItem>
+              ))}
+            </Fragment>
           ))}
         </MenuContent>
       </Menu>

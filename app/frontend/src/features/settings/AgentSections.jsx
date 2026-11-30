@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { useApp } from '../../store/app'
 import { Input } from '../../components/ui'
 import { RECONSTRUCTION_EFFORTS } from '../new/AgentChips'
-import { supportsEffort } from '../setup/services'
+import { fallbackEffort, supportsEffort } from '../setup/services'
 import { EffortPicker, ModelInput, SettingsGroup, SettingsRow, useSaveSettings } from './controls'
 import { GuidePicker } from './GuidePicker'
 import { ToolchainStatus } from './ToolchainStatus'
@@ -26,9 +26,9 @@ function useDefaultsSaver() {
       return false
     }
   }
-  // A default model that does not accept the default effort moves it to Low.
+  // A default model that does not accept the default effort moves it to the nearest one it does.
   const saveModel = async (modelKey, effortKey, model, effort) => {
-    if ((await saveDefault(modelKey, model)) && !supportsEffort(model, effort)) await saveDefault(effortKey, 'low')
+    if ((await saveDefault(modelKey, model)) && !supportsEffort(model, effort)) await saveDefault(effortKey, fallbackEffort(model, effort))
   }
   return { errors, setErrors, saveDefault, saveModel }
 }
@@ -63,7 +63,7 @@ export function ReconstructionSection() {
       <SettingsGroup title="Defaults" description="New reconstruction sessions start with these. You can change both when you start a session.">
         <SettingsRow
           title="Model"
-          description="Any OpenAI model, or a Claude model with an Anthropic API key."
+          description="Any OpenAI model, or a Claude or Gemini model with that provider's API key."
           htmlFor="settings-reconstruction-model"
           error={errors.reconstruction_model}
         >
@@ -138,7 +138,7 @@ export function ModelingSection() {
   return (
     <>
       <SettingsGroup title="Defaults" description="New modeling sessions start with these. You can change the model and effort when you start a session.">
-        <SettingsRow title="Model" description="Any OpenAI model, or a Claude model with an Anthropic API key." htmlFor="settings-modeling-model" error={errors.modeling_model}>
+        <SettingsRow title="Model" description="Any OpenAI model, or a Claude or Gemini model with that provider's API key." htmlFor="settings-modeling-model" error={errors.modeling_model}>
           <ModelInput
             id="settings-modeling-model"
             className="w-56"

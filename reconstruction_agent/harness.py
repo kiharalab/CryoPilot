@@ -3097,14 +3097,15 @@ def build_parser():
         default=None,
         help=(
             "Override the model for a new session. A Claude model such as "
-            "claude-sonnet-5-5 runs on the Anthropic API (ANTHROPIC_API_KEY)."
+            "claude-sonnet-5-5 runs on the Anthropic API (ANTHROPIC_API_KEY), and a "
+            "Gemini model such as gemini-4-neon on the Gemini API (GEMINI_API_KEY)."
         ),
     )
     parser.add_argument(
         "--reasoning-effort",
         default=None,
         choices=("none", "minimal", "low", "medium", "high", "xhigh"),
-        help="Reasoning effort for a new session (Claude's effort level for Claude models).",
+        help="Reasoning effort for a new session (the effort or thinking level for Claude and Gemini models).",
     )
     parser.add_argument("--cryosparc-url", default=None)
     parser.add_argument(

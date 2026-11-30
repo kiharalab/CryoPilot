@@ -1,4 +1,4 @@
-// First-run setup: the license, an OpenAI or Anthropic API key, CryoSPARC,
+// First-run setup: the license, an OpenAI, Anthropic, or Gemini API key, CryoSPARC,
 // CryoZeta, the processing guide, then a last look at the modeling toolchain. Each step saves as it
 // goes, so leaving halfway keeps what was entered; finishing marks setup
 // complete.
@@ -15,6 +15,7 @@ import { LicenseStep } from './License'
 import { SetupPage, StepFooter, StepLayout } from './SetupPage'
 import {
   KEY_VARIABLES,
+  KEY_SERVICES,
   ResultLine,
   SERVICE_NAMES,
   ServiceFields,
@@ -181,13 +182,18 @@ const KEY_PROVIDERS = {
     keysUrl: 'https://platform.claude.com/settings/keys',
     keysLabel: 'platform.claude.com/settings/keys',
   },
+  gemini: {
+    description: 'Both agents will run on Gemini models. They use Gemini 4 Neon by default, and any Gemini 4 model works.',
+    keysUrl: 'https://aistudio.google.com/apikey',
+    keysLabel: 'aistudio.google.com/apikey',
+  },
 }
 
-/** The provider to show first: the default models' one, unless only the other has a key. */
+/** The provider to show first: the default models' one, unless only another has a key. */
 function initialKeyService(setup) {
   const first = modelService(setup?.defaults?.reconstruction_model)
-  const other = first === 'openai' ? 'anthropic' : 'openai'
-  return !setup?.[first]?.configured && setup?.[other]?.configured ? other : first
+  if (setup?.[first]?.configured) return first
+  return KEY_SERVICES.find((service) => setup?.[service]?.configured) || first
 }
 
 /** The choice of provider. Continuing with a key makes that provider the agents' default. */
@@ -209,7 +215,7 @@ function ApiKeyStep({ credentialProps }) {
           ariaLabel="API key provider"
           value={service}
           onChange={setService}
-          options={Object.keys(KEY_PROVIDERS).map((value) => ({ value, label: SERVICE_NAMES[value] }))}
+          options={KEY_SERVICES.map((value) => ({ value, label: SERVICE_NAMES[value] }))}
         />
       }
       footnote={
@@ -218,7 +224,7 @@ function ApiKeyStep({ credentialProps }) {
           <a href={provider.keysUrl} target="_blank" rel="noreferrer noopener" className="text-accent-text hover:underline">
             {provider.keysLabel}
           </a>
-          . You can add the other provider's key later in Settings.
+          . You can add another provider's key later in Settings.
         </>
       }
     />

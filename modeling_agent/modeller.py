@@ -29,7 +29,7 @@ from openai.types.responses import (
     ResponseTextDeltaEvent,
 )
 
-from claude_model import agent_model, api_key_name
+from agent_models import agent_model, api_key_name
 from llm_client import ModelRefusal
 from prompts import SYSTEM_PROMPT
 from tools import ALL_TOOLS, ROOT

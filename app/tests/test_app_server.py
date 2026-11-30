@@ -119,9 +119,10 @@ def test_agent_config_defaults_and_limits():
     assert config == {"provider": "openai", "reasoning_effort": "high", "rlm_max_depth": 3}
     # A Claude model runs on Anthropic unless the form names a provider.
     assert build_agent_config({"model": "claude-sonnet-5-5"}) == {"provider": "anthropic", "model": "claude-sonnet-5-5"}
+    assert build_agent_config({"model": "gemini-4-neon"}) == {"provider": "gemini", "model": "gemini-4-neon"}
     assert build_agent_config({"model": "gpt-5.5"})["provider"] == "openai"
     with pytest.raises(ManifestError):
-        build_agent_config({"provider": "gemini"})
+        build_agent_config({"provider": "another"})
     with pytest.raises(ManifestError):
         build_agent_config({"rlm_max_depth": "0"})
 

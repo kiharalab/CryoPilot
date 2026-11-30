@@ -1,6 +1,6 @@
 // Every server endpoint the app uses. Components call these, never fetch().
 // Errors throw an Error with .status (0 when the server did not answer), .fields (per-field validation messages),
-// .setup (which credential is missing: "openai" | "cryosparc" | "cryozeta"),
+// .setup (which credential is missing: "openai" | "anthropic" | "gemini" | "cryosparc" | "cryozeta"),
 // and .data (the full JSON body).
 
 export class ApiError extends Error {
@@ -67,7 +67,7 @@ export const api = {
 
   // ------------------------------------------------------- setup/settings
   // Setup payload: {version, license:{id, name, accepted, accepted_at}, onboarded, platform:{system, reconstruction_supported},
-  //   openai:{configured, source}, cryosparc:{url, email, password_set, verified_at},
+  //   openai:{configured, source}, anthropic and gemini the same, cryosparc:{url, email, password_set, verified_at},
   //   cryozeta:{base_url, username, password_set, verified_at}, processing_guide,
   //   remember_credentials, defaults:{reconstruction_model, reconstruction_effort,
   //   modeling_model, modeling_effort, modeling_max_turns}, modeling_tools}
@@ -90,6 +90,7 @@ export const api = {
   saveSettings: (body) => request('/api/settings', { method: 'PUT', body }),
   testOpenai: () => request('/api/settings/openai/test', { method: 'POST' }),
   testAnthropic: () => request('/api/settings/anthropic/test', { method: 'POST' }),
+  testGemini: () => request('/api/settings/gemini/test', { method: 'POST' }),
   testCryosparc: () => request('/api/settings/cryosparc/test', { method: 'POST' }),
   testCryozeta: () => request('/api/settings/cryozeta/test', { method: 'POST' }),
   refreshModelingTools: () => request('/api/settings/modeling-tools/refresh', { method: 'POST' }),

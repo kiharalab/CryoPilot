@@ -299,7 +299,7 @@ export function NewReconstruction() {
   const cryosparcReady = Boolean(setup?.cryosparc?.email && setup?.cryosparc?.password_set)
   const continuing = form.start_from === 'project'
   const cryosparcProjects = useCryosparcProjects(continuing && cryosparcReady)
-  // The chosen model's API key: Claude models run on Anthropic.
+  // The chosen model's API key: Claude models run on Anthropic, Gemini models on Google.
   const keyService = modelService(model)
   const keyReady = Boolean(setup?.[keyService]?.configured)
   const ready = platformReady && cryosparcReady && keyReady

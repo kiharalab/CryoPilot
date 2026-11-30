@@ -8,6 +8,7 @@ as plain text, so write them for the people who use CryoPilot, without Markdown.
 - CryoPilot has a new logo: the Purdue P drawn in the cells of a hexagonal cryo-EM grid.
 - The logo beside the CryoPilot name comes alive while an agent works. It thinks while the model works, watches while a step or a CryoSPARC job runs, and smiles when the run finishes.
 - The light and dark themes now use Purdue's black and gold.
+- New: both agents can run on Google's Gemini 4 models. Add a Gemini API key in the first setup or in Settings, under Accounts, then choose a Gemini model when you start a session.
 
 ## 0.3.8 - 2026-11-19
 

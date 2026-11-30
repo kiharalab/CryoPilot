@@ -6,11 +6,14 @@ from datetime import datetime, timezone
 from typing import Any
 
 import anthropic
+import httpx
 import openai
 from fastapi import APIRouter, Request
 
 from ..version import VERSION
 from . import alerts, cryosparc_bridge, cryozeta_bridge, guides, modeling_toolchain, pricing, updates
+from . import manifests  # noqa: F401  puts the reconstruction agent's modules on the import path
+import llm_client  # noqa: E402
 from .config import HARNESS_SESSION_DB, MODELING_PYTHON, REPO_ROOT
 from .state import (
     alert_sender,
@@ -28,6 +31,7 @@ from .state import (
     cryozeta_settings,
     defaults,
     experimental_settings,
+    gemini_key,
     openai_key,
     parse_spending_limit,
     processes,
@@ -55,6 +59,10 @@ def _anthropic_view() -> dict[str, Any]:
     return {"configured": bool(anthropic_key()), "source": credentials.source("anthropic_api_key")}
 
 
+def _gemini_view() -> dict[str, Any]:
+    return {"configured": bool(gemini_key()), "source": credentials.source("gemini_api_key")}
+
+
 def _license_view() -> dict[str, Any]:
     accepted = store.get_setting("license_accepted") or {}
     current = accepted.get("license") == LICENSE_ID
@@ -69,6 +77,7 @@ def setup_view() -> dict[str, Any]:
         "platform": {"system": SYSTEM, "reconstruction_supported": RECONSTRUCTION_SUPPORTED},
         "openai": _openai_view(),
         "anthropic": _anthropic_view(),
+        "gemini": _gemini_view(),
         "cryosparc": cryosparc_settings(),
         "cryozeta": cryozeta_settings(),
         "processing_guide": processing_guide(),
@@ -88,6 +97,7 @@ def health() -> dict[str, Any]:
         "ok": True,
         "openai_key_set": bool(openai_key()),
         "anthropic_key_set": bool(anthropic_key()),
+        "gemini_key_set": bool(gemini_key()),
         "harness_db": str(HARNESS_SESSION_DB),
         "harness_db_exists": HARNESS_SESSION_DB.exists(),
         "modeling_python": MODELING_PYTHON,
@@ -190,6 +200,12 @@ async def put_settings(request: Request) -> dict[str, Any]:
         credentials.set("anthropic_api_key", str(claude["api_key"]))
     if claude.get("clear"):
         credentials.set("anthropic_api_key", None)
+
+    gemini = body.get("gemini") or {}
+    if gemini.get("api_key"):
+        credentials.set("gemini_api_key", str(gemini["api_key"]))
+    if gemini.get("clear"):
+        credentials.set("gemini_api_key", None)
 
     cryosparc = body.get("cryosparc") or {}
     if cryosparc:
@@ -315,6 +331,24 @@ def test_anthropic() -> dict[str, Any]:
         raise api_error(502, f"Anthropic returned HTTP {exc.status_code}.")
     except anthropic.APIConnectionError as exc:
         raise api_error(502, f"Could not reach Anthropic: {exc}")
+    default = defaults()["reconstruction_model"]
+    return {"ok": True, "model_count": len(models), "default_model_available": default in models, "models": models}
+
+
+@router.post("/api/settings/gemini/test")
+def test_gemini() -> dict[str, Any]:
+    key = gemini_key()
+    if not key:
+        raise api_error(400, "Enter a Gemini API key first.")
+    try:
+        models = llm_client.gemini_models(key)
+    except llm_client.GeminiError as exc:
+        # Google answers a wrong key with 400 INVALID_ARGUMENT, and a key without access with 403.
+        if exc.status_code in (401, 403) or "api key" in str(exc).lower():
+            raise api_error(502, "Google rejected this API key.")
+        raise api_error(502, f"Google returned HTTP {exc.status_code}.")
+    except httpx.TransportError as exc:
+        raise api_error(502, f"Could not reach Google: {exc}")
     default = defaults()["reconstruction_model"]
     return {"ok": True, "model_count": len(models), "default_model_available": default in models, "models": models}
 

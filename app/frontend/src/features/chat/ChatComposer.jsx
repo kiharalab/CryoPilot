@@ -16,6 +16,7 @@ import { SpendingControl } from './SpendingControl'
 export const SETUP_ACTIONS = {
   openai: 'Add OpenAI key',
   anthropic: 'Add Anthropic key',
+  gemini: 'Add Gemini key',
   cryosparc: 'Sign in to CryoSPARC',
   cryozeta: 'Sign in to CryoZeta',
 }

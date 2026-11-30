@@ -21,6 +21,7 @@ CREDENTIALS_PATH = APP_HOME / "credentials.json"
 SECRET_KEYS = (
     "openai_api_key",
     "anthropic_api_key",
+    "gemini_api_key",
     "cryosparc_password",
     "cryozeta_password",
     "alert_webhook_url",
@@ -29,6 +30,7 @@ SECRET_KEYS = (
 ENVIRONMENT_NAMES = {
     "openai_api_key": "OPENAI_API_KEY",
     "anthropic_api_key": "ANTHROPIC_API_KEY",
+    "gemini_api_key": "GEMINI_API_KEY",
     "cryosparc_password": "CRYOSPARC_PASSWORD",
     "cryozeta_password": "CRYOZETA_PASSWORD",
     "alert_webhook_url": "CRYOPILOT_ALERT_WEBHOOK_URL",

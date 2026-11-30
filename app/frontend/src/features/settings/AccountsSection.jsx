@@ -1,4 +1,4 @@
-// Settings > Accounts: OpenAI, Anthropic, CryoSPARC, and CryoZeta, each with its
+// Settings > Accounts: OpenAI, Anthropic, Google Gemini, CryoSPARC, and CryoZeta, each with its
 // status, a form to change it, a connection test, and sign out; then the
 // "remember passwords" switch and signing this browser out of CryoPilot.
 import { useEffect, useState } from 'react'
@@ -9,6 +9,7 @@ import { formatRelative } from '../../lib/format'
 import { useApp } from '../../store/app'
 import { Button, ConfirmDialog, Switch } from '../../components/ui'
 import {
+  KEY_SERVICES,
   KEY_VARIABLES,
   ResultLine,
   ServiceFields,
@@ -28,10 +29,17 @@ const ACCOUNT_INFO = {
   openai: {
     icon: KeyRound,
     purpose: 'Both agents run on OpenAI models with this key.',
+    removed: 'Agents cannot start until you add a key again.',
   },
   anthropic: {
     icon: KeyRound,
     purpose: 'Both agents run on Claude models with this key.',
+    removed: 'Claude models cannot run until you add a key again.',
+  },
+  gemini: {
+    icon: KeyRound,
+    purpose: 'Both agents run on Gemini models with this key.',
+    removed: 'Gemini models cannot run until you add a key again.',
   },
   cryosparc: {
     icon: Microscope,
@@ -238,7 +246,7 @@ function AccountCard({ service }) {
           onOpenChange={setConfirmRemove}
           title={`Remove the ${SERVICE_NAMES[service]} API key?`}
           description={
-            (service === 'anthropic' ? 'Claude models cannot run until you add a key again.' : 'Agents cannot start until you add a key again.') +
+            info.removed +
             (setup?.[service]?.source === 'environment'
               ? ` CryoPilot reads ${KEY_VARIABLES[service]} from the environment again the next time it starts.`
               : '')
@@ -331,8 +339,9 @@ export function AccountsSection() {
     <>
       <SettingsGroup>
         <div className="flex flex-col gap-3">
-          <AccountCard service="openai" />
-          <AccountCard service="anthropic" />
+          {KEY_SERVICES.map((service) => (
+            <AccountCard key={service} service={service} />
+          ))}
           <AccountCard service="cryosparc" />
           {!reconstructionSupported ? (
             <p className="-mt-1 px-1 text-xs text-muted">

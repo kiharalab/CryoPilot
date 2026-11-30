@@ -13,7 +13,6 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "reconstruction_agent"))
 
@@ -25,7 +24,7 @@ from openai.types.responses import ResponseReasoningSummaryTextDeltaEvent, Respo
 from PIL import Image
 
 import claude_model
-from claude_model import ClaudeModel, agent_model, api_key_name, leave_out_oldest_images
+from claude_model import ClaudeModel, leave_out_oldest_images
 from llm_client import ModelRefusal
 
 
@@ -223,23 +222,6 @@ class ConversationTests(unittest.TestCase):
         asyncio.run(run_turn(agent, None, "Go."))
         self.assertNotIn("fallbacks", sdk.requests[0])
         self.assertNotIn(claude_model.FALLBACK_BETA, sdk.requests[0]["betas"])
-
-
-class ChoosingTheModelTests(unittest.TestCase):
-    def test_a_claude_name_selects_claude_and_its_key(self):
-        with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "made-up"}), patch.object(
-            claude_model, "set_tracing_disabled"
-        ) as tracing:
-            model = agent_model("claude-opus-5-5")
-        self.assertIsInstance(model, ClaudeModel)
-        tracing.assert_called_once_with(True)
-        self.assertEqual(api_key_name("claude-opus-5-5"), "ANTHROPIC_API_KEY")
-
-    def test_other_names_stay_with_openai(self):
-        with patch.object(claude_model, "set_tracing_disabled") as tracing:
-            self.assertEqual(agent_model("gpt-5.5"), "gpt-5.5")
-        tracing.assert_not_called()
-        self.assertEqual(api_key_name("gpt-5.5"), "OPENAI_API_KEY")
 
 
 def image_turn(size):

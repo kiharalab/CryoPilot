@@ -8,6 +8,7 @@ the session then shows tokens only and its spending limit cannot apply.
 Sources, checked on PRICES_AS_OF:
     https://developers.openai.com/api/docs/pricing
     https://platform.claude.com/docs/en/about-claude/pricing
+    https://ai.google.dev/gemini-api/docs/pricing (checked on 2026-11-30)
 """
 
 from __future__ import annotations
@@ -57,6 +58,11 @@ def _claude(input: float, cached: float, output: float, **long_rates: Any) -> Pr
     return Price(input, cached, output, input * 1.25, input * 2.0, **long_rates)
 
 
+def _gemini(input: float, cached: float, output: float) -> Price:
+    # Gemini 4 models cache on their own: a cache read has its price, and nothing is billed for a write.
+    return Price(input, cached, output, input, input)
+
+
 PRICES: dict[str, Price] = {
     "gpt-6-astra": _openai(10.00, 1.00, 50.00, 12.50, 25.00),
     "gpt-6.1-sol": _openai(2.00, 0.10, 10.00, 2.50, 5.00),
@@ -94,6 +100,11 @@ PRICES: dict[str, Price] = {
     "claude-haiku-5-5": _claude(
         0.10, 0.01, 0.50, long_context=HAIKU_LONG_CONTEXT, long_input_factor=5.0, long_output_factor=5.0
     ),
+    # Google lists Carbon and Argon at half these prices through 2026-11-30.
+    "gemini-4-carbon": _gemini(4.00, 0.20, 20.00),
+    "gemini-4-argon": _gemini(4.00, 0.20, 20.00),
+    "gemini-4-neon": _gemini(3.00, 0.15, 15.00),
+    "gemini-4-hydrogen": _gemini(1.50, 0.075, 7.50),
 }
 
 

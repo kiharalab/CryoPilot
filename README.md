@@ -38,7 +38,7 @@ You can use both agents from a local web application or from the terminal.
 | --- | --- |
 | [`reconstruction_agent/harness.py`](./reconstruction_agent/harness.py) | The reconstruction agent: model loop, context compaction, checkpoints, and command-line entry point. |
 | [`reconstruction_agent/cryosparc_repl.py`](./reconstruction_agent/cryosparc_repl.py) | The persistent Python session and CryoSPARC helper functions that the reconstruction agent works in. |
-| [`reconstruction_agent/llm_client.py`](./reconstruction_agent/llm_client.py) | The model clients for the OpenAI and Anthropic APIs that the reconstruction agent calls. |
+| [`reconstruction_agent/llm_client.py`](./reconstruction_agent/llm_client.py) | The model clients for the OpenAI, Anthropic, and Gemini APIs that the reconstruction agent calls. |
 | [`reconstruction_agent/session_store.py`](./reconstruction_agent/session_store.py) | SQLite storage for reconstruction sessions, so that a run can be stopped and resumed. |
 | [`reconstruction_agent/startup_cli.py`](./reconstruction_agent/startup_cli.py) | Terminal prompts that collect the dataset description for a new reconstruction session. |
 | [`reconstruction_agent/guides/`](./reconstruction_agent/guides) | The cryo-EM processing guides that the reconstruction agent searches: the general guide and the experimental self-evolution summary. |
@@ -51,7 +51,7 @@ You can use both agents from a local web application or from the terminal.
 
 ## Hardware requirements
 
-The reconstruction agent must run on the machine where **CryoSPARC** is installed, because it reads and writes the CryoSPARC project files directly. That machine needs the NVIDIA GPUs and storage that CryoSPARC requires for the dataset. CryoPilot itself adds little load: the agents send requests to the OpenAI or Anthropic API, and the modeling agent runs DAQ, fitting, and refinement on the CPU.
+The reconstruction agent must run on the machine where **CryoSPARC** is installed, because it reads and writes the CryoSPARC project files directly. That machine needs the NVIDIA GPUs and storage that CryoSPARC requires for the dataset. CryoPilot itself adds little load: the agents send requests to the OpenAI, Anthropic, or Gemini API, and the modeling agent runs DAQ, fitting, and refinement on the CPU.
 
 The modeling agent alone runs on any standard computer with an internet connection, including a Mac. It does not need a GPU.
 
@@ -68,7 +68,7 @@ CryoPilot has been tested on:
 
 ### Accounts and services
 
-- An API key from **OpenAI** (`OPENAI_API_KEY`) or **Anthropic** (`ANTHROPIC_API_KEY`). On OpenAI, both agents use GPT-5.5 by default, at the `xhigh` reasoning setting for the reconstruction agent and `high` for the modeling agent, as in the paper. On Anthropic, the web application starts both agents on `claude-sonnet-5-5`. You can choose any other model from either provider (see [Instructions for use](#instructions-for-use)).
+- An API key from **OpenAI** (`OPENAI_API_KEY`), **Anthropic** (`ANTHROPIC_API_KEY`), or **Google** (`GEMINI_API_KEY`, for Gemini 4 models). On OpenAI, both agents use GPT-5.5 by default, at the `xhigh` reasoning setting for the reconstruction agent and `high` for the modeling agent, as in the paper. On Anthropic, the web application starts both agents on `claude-sonnet-5-5`, and on Google on `gemini-4-neon`. You can choose any other model from these providers (see [Instructions for use](#instructions-for-use)).
 - A **CryoSPARC v5.0.x** instance and user account, for the reconstruction agent.
 - A **CryoZeta** account on the Kihara Lab EM server (<https://em.kiharalab.org>), for model building by the modeling agent.
 
@@ -222,7 +222,7 @@ source .venv/bin/activate
 
 Start the server from the binary (`cryopilot`) or from source (`python app/serve.py`). It listens on `127.0.0.1:8790`, prints an access link such as `http://127.0.0.1:8790/?token=...`, and opens it in your browser. The token keeps other users of a shared computer out of your sessions. A new token is made each time the server starts, so you open the new link after a restart. Set `CRYOPILOT_TOKEN` (at least 22 characters) to keep the same link.
 
-The first time, CryoPilot asks you to agree to its license, then asks for an OpenAI or Anthropic API key, your CryoSPARC URL, email, and password, and your CryoZeta account, and which processing guide the reconstruction agent follows. It also shows which modeling programs it found. Passwords stay in the server's memory unless you choose to remember them on this computer.
+The first time, CryoPilot asks you to agree to its license, then asks for an OpenAI, Anthropic, or Gemini API key, your CryoSPARC URL, email, and password, and your CryoZeta account, and which processing guide the reconstruction agent follows. It also shows which modeling programs it found. Passwords stay in the server's memory unless you choose to remember them on this computer.
 
 The window has three columns, and you can drag each divider:
 
@@ -281,8 +281,8 @@ With `--from-project`, the session continues a CryoSPARC project that you or an 
 | --- | --- | --- |
 | `--from-project PROJECT_UID` | none | Continue an existing CryoSPARC project in a new workspace instead of importing a dataset. |
 | `--processing-guide original\|experimental\|PATH` | `original` | Processing guide the agent searches: `original` is the general guide, `experimental` the self-evolution summary. |
-| `--model` | `gpt-5.5` | Model for a new session (also `OPENAI_MODEL`). A Claude model such as `claude-sonnet-5-5` runs on the Anthropic API and needs `ANTHROPIC_API_KEY`. |
-| `--reasoning-effort` | `xhigh` | Reasoning setting for a new session (also `REASONING_EFFORT`). For Claude models it sets the effort level; `none` and `minimal` become `low`. |
+| `--model` | `gpt-5.5` | Model for a new session (also `OPENAI_MODEL`). A Claude model such as `claude-sonnet-5-5` runs on the Anthropic API and needs `ANTHROPIC_API_KEY`; a Gemini model such as `gemini-4-neon` runs on the Gemini API and needs `GEMINI_API_KEY`. |
+| `--reasoning-effort` | `xhigh` | Reasoning setting for a new session (also `REASONING_EFFORT`). For Claude models it sets the effort level, and for Gemini models the thinking level; `none` and `minimal` become `low`. |
 | `--cryosparc-url`, `--cryosparc-email` | prompted | CryoSPARC login. The password is prompted or read from `CRYOSPARC_PASSWORD`. |
 | `--session-db` | `~/.cryopilot/sessions.sqlite3` | Session database (also `CRYOPILOT_SESSION_DB`). |
 

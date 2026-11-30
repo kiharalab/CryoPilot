@@ -61,7 +61,7 @@ separated; `--host 0.0.0.0` turns the host check off.
 
 ### First run and sign-in
 
-The first time, the app walks through six steps: the license agreement, an OpenAI or Anthropic API key, CryoSPARC
+The first time, the app walks through six steps: the license agreement, an OpenAI, Anthropic, or Gemini API key, CryoSPARC
 (URL, email, and password), the CryoZeta account on the Kihara Lab EM server, the processing guide, and
 a check of the programs the modeling agent needs. On a computer that is not Linux the CryoSPARC step can
 be skipped, because the reconstruction agent runs only on the computer where CryoSPARC is installed.
@@ -70,12 +70,13 @@ person agrees for everyone. An install set up under an earlier license shows the
 own before the workspace.
 
 Both agents start on the provider chosen in that step: GPT-5.5 with OpenAI, `claude-sonnet-5-5` with
-Anthropic. To use the other provider's models as well, add its key in **Settings > Accounts**.
+Anthropic, `gemini-4-neon` with Google Gemini. To use another provider's models as well, add its key in
+**Settings > Accounts**.
 
 URLs, emails, and user names are saved in the app database. Passwords and the API keys stay in the
 server's memory, unless you turn on **Remember passwords on this computer**. They are then written to
 `~/.cryopilot/app/credentials.json` with mode 0600. When the server restarts without remembered
-passwords, a sign-in screen asks for them again. `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `CRYOSPARC_BASE_URL`,
+passwords, a sign-in screen asks for them again. `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `CRYOSPARC_BASE_URL`,
 `CRYOSPARC_EMAIL`, `CRYOSPARC_PASSWORD`, `CRYOZETA_BASE_URL`, `CRYOZETA_USERNAME`, and
 `CRYOZETA_PASSWORD` in the server environment are used as defaults. An agent process reads the
 credentials when it starts, so stop and resume a running session after you change them.
@@ -225,7 +226,7 @@ session's **Agent output** log.
 - `modeling_driver.py` runs inside `modeling_agent/.venv`, keeps conversation memory in an openai-agents
   `SQLiteSession`, and streams reasoning summaries, tool calls, tool results (including images), and the
   answer. A `claude-…` model runs through `modeling_agent/claude_model.py`, an Agents SDK model on the
-  Anthropic Messages API.
+  Anthropic Messages API, and a `gemini-…` model through `modeling_agent/gemini_model.py` on the Gemini API.
 
 Stopping a turn sends `SIGINT` to the driver, which the harness already handles as a checkpointed
 interruption. A stopped session resumes when you send it a message. A driver that exits on its own

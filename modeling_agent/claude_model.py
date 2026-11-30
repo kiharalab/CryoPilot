@@ -4,7 +4,8 @@ The agent runs on the OpenAI Agents SDK, which keeps a conversation as OpenAI
 Responses items and reads a model's answer as Responses stream events. A
 ``claude-…`` model name selects ``ClaudeModel``, an Agents SDK model that sends
 each request through the Anthropic Messages API. ``AnthropicMessagesClient``
-translates the items, as it does for the reconstruction agent.
+translates the items, as it does for the reconstruction agent. ``agent_models``
+chooses the model for a name.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from typing import Any
 from uuid import uuid4
 
 import anthropic
-from agents import FunctionTool, ModelSettings, set_tracing_disabled
+from agents import FunctionTool, ModelSettings
 from agents.exceptions import UserError
 from agents.items import ModelResponse
 from agents.models.fake_id import FAKE_RESPONSES_ID
@@ -37,7 +38,7 @@ from openai.types.responses import (
 )
 from openai.types.responses.response_usage import InputTokensDetails, OutputTokensDetails
 
-from llm_client import ANTHROPIC_MAX_RETRIES, AnthropicMessagesClient, provider_for_model, without_thinking
+from llm_client import ANTHROPIC_MAX_RETRIES, IMAGE_LEFT_OUT, AnthropicMessagesClient, without_thinking
 
 # Claude's safety classifiers can decline a request, and cryo-EM samples include
 # viral proteins and toxins. With fallbacks the API runs a declined request on
@@ -53,26 +54,6 @@ IMAGE_MAX_BYTES = 400 * 1024
 # so that most requests resend the same conversation and read it from the cache.
 IMAGES_LIMIT = 24 * 1024 * 1024
 IMAGES_STEP = 8 * 1024 * 1024
-IMAGE_LEFT_OUT = (
-    "[An earlier image was left out to keep the conversation within the size limit. "
-    "Load it again with view_image if you need it.]"
-)
-
-
-def agent_model(name: str) -> str | Model:
-    """The model to give an Agent: the name for OpenAI, a ClaudeModel for Claude."""
-
-    if provider_for_model(name) != "anthropic":
-        return name
-    # The SDK exports its traces to OpenAI; a Claude conversation stays out of them.
-    set_tracing_disabled(True)
-    return ClaudeModel(name)
-
-
-def api_key_name(name: str) -> str:
-    """The environment variable that holds the API key for this model."""
-
-    return "ANTHROPIC_API_KEY" if provider_for_model(name) == "anthropic" else "OPENAI_API_KEY"
 
 
 def leave_out_oldest_images(messages: list[dict[str, Any]]) -> int:

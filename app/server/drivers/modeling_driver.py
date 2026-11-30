@@ -46,7 +46,7 @@ from openai.types.responses import (  # noqa: E402
     ResponseTextDeltaEvent,
 )
 
-from claude_model import agent_model, api_key_name  # noqa: E402
+from agent_models import agent_model, api_key_name  # noqa: E402
 from llm_client import usage_record  # noqa: E402
 from prompts import SYSTEM_PROMPT  # noqa: E402
 from tools import ALL_TOOLS, ROOT  # noqa: E402

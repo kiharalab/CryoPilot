@@ -381,6 +381,34 @@ def test_resume_of_a_claude_session_requires_the_anthropic_key(client, monkeypat
     assert key_checks == [] and started == {}
 
 
+def test_a_gemini_modeling_session_requires_the_gemini_key_only(client, monkeypatch, sandbox):
+    project = make_project("Gemini modeling")
+    key_checks = []
+    monkeypatch.setattr(state, "require_openai_key", lambda: key_checks.append("openai"))
+    monkeypatch.setattr(state, "gemini_key", lambda: "")
+    body = {"prompt": "Validate the model", "model": "gemini-4-neon"}
+    response = client.post(f"/api/projects/{project['id']}/sessions/modeling", json=body)
+    assert response.status_code == 400
+    assert response.json()["setup"] == "gemini"
+    assert response.json()["message"] == "Add your Gemini API key in Settings to run a Gemini model."
+    assert key_checks == []
+
+
+def test_resume_of_a_gemini_session_requires_the_gemini_key(client, monkeypatch, sandbox):
+    monkeypatch.setattr(state, "gemini_key", lambda: "")
+    project = make_project("Gemini modeling resume")
+    modeling = store.create_session(
+        project_id=project["id"], kind="modeling", title="Fit", config={"model": "gemini-4-carbon"}, status="stopped"
+    )
+    response = client.post(f"/api/sessions/{modeling['id']}/start")
+    assert (response.status_code, response.json()["setup"]) == (400, "gemini")
+
+    session, key_checks, started = _resume_fixture(monkeypatch, sandbox, provider="gemini")
+    response = client.post(f"/api/sessions/{session['id']}/start")
+    assert (response.status_code, response.json()["setup"]) == (400, "gemini")
+    assert key_checks == [] and started == {}
+
+
 def test_import_records_a_given_guide(client, monkeypatch):
     project = make_project("Import guide")
     monkeypatch.setattr(main.trace_reader, "session", lambda harness_id: {"manifest": {}, "project_uid": "P1", "workspace_uid": "W1"})
@@ -470,15 +498,92 @@ def test_openai_test_needs_a_key(client, monkeypatch):
     assert response.json()["message"] == "Enter an OpenAI API key first."
 
 
+def test_gemini_test_lists_the_models(client, monkeypatch):
+    default = defaults()["reconstruction_model"]
+    seen = []
+
+    def models(key):
+        seen.append(key)
+        return ["gemini-4-carbon", "gemini-4-neon"]
+
+    monkeypatch.setattr(routes_setup, "gemini_key", lambda: "made-up")
+    monkeypatch.setattr(routes_setup.llm_client, "gemini_models", models)
+    response = client.post("/api/settings/gemini/test")
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "ok": True,
+        "model_count": 2,
+        "default_model_available": default in ("gemini-4-carbon", "gemini-4-neon"),
+        "models": ["gemini-4-carbon", "gemini-4-neon"],
+    }
+    assert seen == ["made-up"]
+
+
+@pytest.mark.parametrize(
+    "status, text, message",
+    [
+        (400, "API key not valid. Please pass a valid API key.", "Google rejected this API key."),
+        (403, "Permission denied on the service.", "Google rejected this API key."),
+        (429, "Quota exceeded.", "Google returned HTTP 429."),
+        (503, "The service is unavailable.", "Google returned HTTP 503."),
+    ],
+)
+def test_gemini_test_reports_what_the_api_answered(client, monkeypatch, status, text, message):
+    def models(key):
+        raise routes_setup.llm_client.gemini_error(status, json.dumps({"error": {"code": status, "message": text}}))
+
+    monkeypatch.setattr(routes_setup, "gemini_key", lambda: "made-up")
+    monkeypatch.setattr(routes_setup.llm_client, "gemini_models", models)
+    response = client.post("/api/settings/gemini/test")
+    assert response.status_code == 502
+    assert response.json()["message"] == message
+    assert "made-up" not in response.text
+
+
+def test_gemini_test_says_why_it_could_not_connect(client, monkeypatch):
+    held = socket.socket()
+    held.bind(("127.0.0.1", 0))  # Bound but not listening, so a connection is refused.
+    monkeypatch.setattr(routes_setup, "gemini_key", lambda: "made-up")
+    monkeypatch.setattr(routes_setup.llm_client, "GEMINI_BASE_URL", f"http://127.0.0.1:{held.getsockname()[1]}/v1beta")
+    response = client.post("/api/settings/gemini/test")
+    held.close()
+    assert response.status_code == 502
+    assert response.json()["message"].startswith("Could not reach Google: ")
+    assert "made-up" not in response.text
+
+
+def test_gemini_test_needs_a_key(client, monkeypatch):
+    monkeypatch.setattr(routes_setup, "gemini_key", lambda: "")
+    response = client.post("/api/settings/gemini/test")
+    assert response.status_code == 400
+    assert response.json()["message"] == "Enter a Gemini API key first."
+
+
+def test_the_gemini_key_is_saved_and_removed_in_settings(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(state.credentials, "path", tmp_path / "credentials.json")
+    was = state.credentials.get("gemini_api_key")
+    try:
+        saved = client.put("/api/settings", json={"gemini": {"api_key": " made-up "}}).json()
+        assert saved["gemini"] == {"configured": True, "source": "app"}
+        assert state.gemini_key() == "made-up"
+        assert driver_env("modeling")["GEMINI_API_KEY"] == "made-up"
+        assert "made-up" not in json.dumps(saved)
+        assert client.get("/api/health").json()["gemini_key_set"] is True
+        cleared = client.put("/api/settings", json={"gemini": {"clear": True}}).json()
+        assert cleared["gemini"] == {"configured": False, "source": None}
+    finally:
+        state.credentials.set("gemini_api_key", was or None)
+
+
 # ---------------------------------------------------------- agent environments
 def test_each_agent_gets_only_its_own_account():
     modeling = driver_env("modeling")
     assert "OPENAI_API_KEY" in modeling and "CRYOZETA_PASSWORD" in modeling
     assert not any(name.startswith("CRYOSPARC_") for name in modeling)
-    assert "ANTHROPIC_API_KEY" in modeling
+    assert "ANTHROPIC_API_KEY" in modeling and "GEMINI_API_KEY" in modeling
     reconstruction = driver_env("reconstruction", guide="experimental")
     assert reconstruction["CRYOEM_GUIDE"] == "experimental" and "CRYOSPARC_PASSWORD" in reconstruction
-    assert "ANTHROPIC_API_KEY" in reconstruction
+    assert "ANTHROPIC_API_KEY" in reconstruction and "GEMINI_API_KEY" in reconstruction
     assert not any(name.startswith("CRYOZETA_") for name in reconstruction)
 
 

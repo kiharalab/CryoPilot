@@ -6,7 +6,7 @@ import { BookOpen, Check, ChevronDown } from 'lucide-react'
 import { cx } from '../../lib/cx'
 import { pluralize } from '../../lib/format'
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui'
-import { CLAUDE_MODELS, OPENAI_MODELS, supportsEffort } from '../setup/services'
+import { OPENAI_MODELS, fallbackEffort, modelGroups, supportsEffort } from '../setup/services'
 
 export const EFFORTS = [
   { value: 'minimal', label: 'Minimal' },
@@ -86,13 +86,13 @@ function Choice({ selected, onSelect, disabled, children, className }) {
 export function ModelChip({ model, effort, onModelChange, onEffortChange, defaultModel, efforts = EFFORTS, disabled }) {
   const [open, setOpen] = useState(false)
   const [custom, setCustom] = useState('')
-  const suggestions = [...new Set([defaultModel, ...OPENAI_MODELS, ...CLAUDE_MODELS, model].filter(Boolean))]
-  const customLabel = 'Another OpenAI or Claude model'
+  const groups = modelGroups(OPENAI_MODELS, [defaultModel, model])
+  const customLabel = 'Another model name'
 
-  // A model that does not accept the chosen effort starts at Low instead.
+  // A model that does not accept the chosen effort starts at the nearest one it does.
   const chooseModel = (next) => {
     onModelChange(next)
-    if (!supportsEffort(next, effort)) onEffortChange('low')
+    if (!supportsEffort(next, effort)) onEffortChange(fallbackEffort(next, effort))
   }
 
   const applyCustom = () => {
@@ -116,14 +116,28 @@ export function ModelChip({ model, effort, onModelChange, onEffortChange, defaul
           <span className="shrink-0">{effortLabel(effort)}</span>
         </ToolbarChip>
       </PopoverTrigger>
-      <PopoverContent align="start" side="top" sideOffset={8} className="w-60 p-1" onKeyDown={moveFocus}>
+      <PopoverContent
+        align="start"
+        side="top"
+        sideOffset={8}
+        className="w-60 p-1"
+        onKeyDown={moveFocus}
+        // The model list scrolls; start with the chosen model in view.
+        onOpenAutoFocus={(event) => event.currentTarget.querySelector('[data-choice][aria-checked="true"]')?.scrollIntoView({ block: 'nearest' })}
+      >
         <div role="menu" aria-label="Model">
-          <ChoiceHeader>Model</ChoiceHeader>
-          {suggestions.map((name) => (
-            <Choice key={name} selected={name === model} onSelect={() => chooseModel(name)}>
-              <span className="block truncate font-mono text-[12.5px]">{name}</span>
-            </Choice>
-          ))}
+          <div className="max-h-[clamp(8rem,calc(var(--radix-popover-content-available-height)-18rem),19rem)] overflow-y-auto">
+            {groups.map((group) => (
+              <div key={group.service} role="group" aria-label={group.label}>
+                <ChoiceHeader>{group.label}</ChoiceHeader>
+                {group.models.map((name) => (
+                  <Choice key={name} selected={name === model} onSelect={() => chooseModel(name)}>
+                    <span className="block truncate font-mono text-[12.5px]">{name}</span>
+                  </Choice>
+                ))}
+              </div>
+            ))}
+          </div>
           <div className="px-1 pb-1 pt-0.5">
             <input
               value={custom}

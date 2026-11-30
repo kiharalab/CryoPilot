@@ -1,4 +1,4 @@
-// The accounts the agents use (OpenAI, Anthropic, CryoSPARC, and CryoZeta, the
+// The accounts the agents use (OpenAI, Anthropic, Google Gemini, CryoSPARC, and CryoZeta, the
 // Kihara Lab EM server): their form fields, validation, and save-then-test.
 // Onboarding, SignIn, and Settings > Accounts all build on these.
 import { useState } from 'react'
@@ -8,26 +8,38 @@ import { cx } from '../../lib/cx'
 import { pluralize } from '../../lib/format'
 import { Field, IconButton, Input } from '../../components/ui'
 
-export const SERVICE_NAMES = { openai: 'OpenAI', anthropic: 'Anthropic', cryosparc: 'CryoSPARC', cryozeta: 'CryoZeta' }
+export const SERVICE_NAMES = { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Google Gemini', cryosparc: 'CryoSPARC', cryozeta: 'CryoZeta' }
+
+/** The services whose only credential is an API key, in the order the app lists them. */
+export const KEY_SERVICES = ['openai', 'anthropic', 'gemini']
 
 /** True for the services whose only credential is an API key. */
 export function isKeyService(service) {
-  return service === 'openai' || service === 'anthropic'
+  return KEY_SERVICES.includes(service)
 }
 
-/** The service whose API key runs a model: Claude models run on Anthropic. */
+/** The service whose API key runs a model: Claude models run on Anthropic, Gemini models on Google. */
 export function modelService(model) {
-  return String(model || '').startsWith('claude-') ? 'anthropic' : 'openai'
+  const name = String(model || '')
+  if (name.startsWith('claude-')) return 'anthropic'
+  if (name.startsWith('gemini-')) return 'gemini'
+  return 'openai'
 }
 
 /** Claude models the agents can run on, most capable first. */
 export const CLAUDE_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5']
 
-/** The model both agents start on when setup chooses Anthropic. */
-const DEFAULT_CLAUDE_MODEL = 'claude-sonnet-5-5'
+/** The Gemini 4 models, in the order Google lists them. */
+export const GEMINI_MODELS = ['gemini-4-carbon', 'gemini-4-neon', 'gemini-4-hydrogen', 'gemini-4-argon']
+
+/** The model both agents start on when setup chooses a provider. OpenAI's is the server's default. */
+const SETUP_MODELS = { anthropic: 'claude-sonnet-5-5', gemini: 'gemini-4-neon' }
 
 /** The environment variable that can hold each API key. */
-export const KEY_VARIABLES = { openai: 'OPENAI_API_KEY', anthropic: 'ANTHROPIC_API_KEY' }
+export const KEY_VARIABLES = { openai: 'OPENAI_API_KEY', anthropic: 'ANTHROPIC_API_KEY', gemini: 'GEMINI_API_KEY' }
+
+/** What an empty API key field shows. */
+const KEY_PLACEHOLDERS = { openai: 'sk-...', anthropic: 'sk-ant-...', gemini: 'Gemini API key' }
 
 /** The services whose API keys the default models run on. */
 export function defaultModelServices(defaults) {
@@ -41,7 +53,7 @@ export function defaultModelServices(defaults) {
 export function defaultModelsFor(service, defaults) {
   const changes = {}
   for (const key of ['reconstruction_model', 'modeling_model']) {
-    if (modelService(defaults?.[key]) !== service) changes[key] = service === 'anthropic' ? DEFAULT_CLAUDE_MODEL : ''
+    if (modelService(defaults?.[key]) !== service) changes[key] = SETUP_MODELS[service] || ''
   }
   return changes
 }
@@ -128,7 +140,7 @@ function settingsBody(service, values) {
   }
 }
 
-const TESTS = { openai: api.testOpenai, anthropic: api.testAnthropic, cryosparc: api.testCryosparc, cryozeta: api.testCryozeta }
+const TESTS = { openai: api.testOpenai, anthropic: api.testAnthropic, gemini: api.testGemini, cryosparc: api.testCryosparc, cryozeta: api.testCryozeta }
 
 /** Turns a test response into the line shown under the form. */
 function describeTest(service, response, setup) {
@@ -180,11 +192,34 @@ export async function saveAndTest(service, values, setup, settings = null) {
 /** OpenAI models to offer: GPT-5.5, the default used in the paper, then the newest ones. */
 export const OPENAI_MODELS = ['gpt-5.5', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6.1-terra', 'gpt-5.6-sol', 'gpt-5.6-luna']
 
+/**
+ * The model menus' groups, one per provider: `openai` (the account's models
+ * once known) then the Claude and Gemini models. `extra` names, such as the
+ * session's own model, join their provider's group.
+ */
+export function modelGroups(openai = OPENAI_MODELS, extra = []) {
+  const groups = [
+    { service: 'openai', label: 'OpenAI', models: [...openai] },
+    { service: 'anthropic', label: 'Anthropic', models: [...CLAUDE_MODELS] },
+    { service: 'gemini', label: 'Google', models: [...GEMINI_MODELS] },
+  ]
+  for (const model of extra.filter(Boolean)) {
+    const group = groups.find((entry) => entry.service === modelService(model))
+    if (!group.models.includes(model)) group.models.push(model)
+  }
+  return groups.filter((group) => group.models.length)
+}
+
 // Reasoning efforts the newest OpenAI models accept, from their model pages:
 // none of them takes 'minimal', and GPT-6 Astra and GPT-6.1 Sol always reason.
 // Other models, and Claude models (whose client maps the levels), take every level offered.
+// Gemini 4 models always think and take no 'minimal'; Carbon and Argon stop at 'high'.
 const ALWAYS_REASONS = ['low', 'medium', 'high', 'xhigh', 'max']
 const MODEL_EFFORTS = {
+  'gemini-4-carbon': ['low', 'medium', 'high'],
+  'gemini-4-neon': ['low', 'medium', 'high', 'xhigh'],
+  'gemini-4-hydrogen': ['low', 'medium', 'high', 'xhigh'],
+  'gemini-4-argon': ['low', 'medium', 'high'],
   'gpt-6-astra': ALWAYS_REASONS,
   'gpt-6.1-sol': ALWAYS_REASONS,
   'gpt-6.1-terra': ['none', ...ALWAYS_REASONS],
@@ -198,6 +233,13 @@ export function supportsEffort(model, effort) {
   const efforts = MODEL_EFFORTS[model]
   return !efforts || efforts.includes(effort)
 }
+
+/** The effort a model starts at when it does not accept `effort`: High when its levels stop there, otherwise Low. */
+export function fallbackEffort(model, effort) {
+  const efforts = MODEL_EFFORTS[model] || []
+  return ['xhigh', 'max'].includes(effort) && efforts.includes('high') ? 'high' : 'low'
+}
+
 let accountModelsPromise = null
 
 function modelRank(id) {
@@ -336,7 +378,7 @@ export function ServiceFields({ service, values, onChange, errors = {}, setup, a
             value={values.api_key}
             onChange={set('api_key')}
             invalid={Boolean(errors.api_key)}
-            placeholder={saved ? 'Enter a new key to replace it' : service === 'anthropic' ? 'sk-ant-...' : 'sk-...'}
+            placeholder={saved ? 'Enter a new key to replace it' : KEY_PLACEHOLDERS[service]}
             autoFocus={autoFocus}
             mono
           />

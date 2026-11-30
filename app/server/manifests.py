@@ -218,7 +218,7 @@ def build_agent_config(form: dict[str, Any]) -> dict[str, Any]:
     model = _text(form.get("model")).strip()
     provider = _text(form.get("provider")).strip().lower() or provider_for_model(model)
     if provider not in PROVIDERS:
-        errors["provider"] = "Choose openai, anthropic, or ollama"
+        errors["provider"] = "Choose openai, anthropic, gemini, or ollama"
     reasoning_effort = _text(form.get("reasoning_effort")).strip().lower() or None
     if reasoning_effort and reasoning_effort not in {"none", "minimal", "low", "medium", "high", "xhigh"}:
         errors["reasoning_effort"] = "Unknown reasoning effort"

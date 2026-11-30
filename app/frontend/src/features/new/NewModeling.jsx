@@ -134,7 +134,7 @@ export function NewModeling({ initialAttachments }) {
     [attach, project.id, toast],
   )
 
-  // The chosen model's API key: Claude models run on Anthropic.
+  // The chosen model's API key: Claude models run on Anthropic, Gemini models on Google.
   const keyService = modelService(model)
   const keyReady = Boolean(setup?.[keyService]?.configured)
   const cryozetaReady = Boolean(setup?.cryozeta?.username && setup?.cryozeta?.password_set)
