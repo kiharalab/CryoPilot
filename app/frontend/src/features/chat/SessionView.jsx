@@ -10,6 +10,7 @@ import { useSessionStream } from '../../hooks/useSessionStream'
 import { CallsContext, ChatContext } from './context'
 import { ChatComposer, SETUP_ACTIONS } from './ChatComposer'
 import { LiveLine } from './LiveLine'
+import { useMascot } from '../mascot/mood'
 import { Notice, OutboxMessage, Prose } from './messages'
 import { PausedCard } from './SpendingControl'
 import { Transcript } from './Transcript'
@@ -249,6 +250,25 @@ function Conversation({ session }) {
     : stream.agentError || (state === 'error' && stream.status.detail) || (session.status === 'error' && session.last_error) || ''
   const showFailure = Boolean(failure) && !(lastBlock?.type === 'notice' && lastBlock.text === failure)
   const stopped = !active && !failure && (stream.lastTurn?.outcome === 'interrupted' || (!stream.lastTurn && session.status === 'interrupted'))
+
+  // The end of a turn that this page watched, as the agent reported it: the mascot beside the
+  // CryoPilot name smiles for a few seconds when the turn completed, and looks sad for a few
+  // seconds when it failed. A session that had already ended when it was opened shows neither.
+  const [ending, setEnding] = useState(null)
+  useEffect(() => {
+    const outcome = stream.lastTurn?.outcome
+    if (outcome !== 'completed' && outcome !== 'error') {
+      setEnding(null)
+      return undefined
+    }
+    setEnding(outcome)
+    const timer = window.setTimeout(() => setEnding(null), outcome === 'completed' ? 6000 : 8000)
+    return () => window.clearTimeout(timer)
+  }, [stream.lastTurn])
+  const farewell = active || paused ? null : ending === 'completed' && !failure ? 'completed' : ending === 'error' && failure ? 'error' : null
+  const setFarewell = useMascot((store) => store.setFarewell)
+  useEffect(() => setFarewell(farewell), [farewell, setFarewell])
+  useEffect(() => () => setFarewell(null), [setFarewell])
 
   const empty = !blocks.length && !outbox && !active && !paused && !stream.pending.answer
   const tail = (

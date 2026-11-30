@@ -12,7 +12,7 @@ import { useApp } from '../store/app'
 
 // ---------------------------------------------------------------- buttons
 const BUTTON_VARIANTS = {
-  primary: 'bg-accent text-accent-fg hover:bg-accent-hover disabled:opacity-45',
+  primary: 'bg-brand text-brand-fg hover:bg-brand-hover disabled:opacity-45',
   secondary: 'border border-line bg-elevated text-fg hover:bg-hover disabled:text-faint',
   ghost: 'text-muted hover:bg-hover hover:text-fg disabled:text-faint disabled:hover:bg-transparent',
   danger: 'bg-danger text-danger-fg hover:opacity-90 disabled:opacity-45',

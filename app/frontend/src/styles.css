@@ -10,38 +10,48 @@
  * Design tokens. Components use the semantic utilities below (bg-canvas,
  * text-muted, border-line, bg-accent, ...) and never raw hex colours, so both
  * themes come from these two blocks.
+ *
+ * The palette is Purdue's: black, Boilermaker Gold (#CFB991) and Aged Gold
+ * (#8E6F3E), on warm neutral greys. Boilermaker Gold is too light to read on
+ * white, so the light theme uses Aged Gold for links, marks and focus rings, and
+ * both themes keep Boilermaker Gold with black text for the main buttons
+ * (the brand tokens).
  */
 :root {
   --canvas: #ffffff;
-  --sidebar: #f6f7f8;
-  --subtle: #f1f3f5;
-  --hover: #eceef1;
+  --sidebar: #f7f6f3;
+  --subtle: #f2f0eb;
+  --hover: #ebe8e1;
   --elevated: #ffffff;
-  --inset: #f7f8f9;
-  --line: #e4e7eb;
-  --line-strong: #cfd4da;
-  --fg: #12151a;
-  /* In both themes, muted and faint text keep 4.5:1 or more on every background colour above. */
-  --muted: #4b525c;
-  --faint: #656c76;
-  --accent: #0b7a88;
-  --accent-hover: #096b78;
+  --inset: #f8f7f4;
+  --line: #e6e2da;
+  --line-strong: #cdc8bd;
+  --fg: #121110;
+  /* In both themes, muted, faint, accent and status text keep 4.5:1 or more on every background colour above. */
+  --muted: #4d4a44;
+  --faint: #655f55;
+  --accent: #8e6f3e;
+  --accent-hover: #7a5f33;
   --accent-fg: #ffffff;
-  --accent-soft: #e2f1f3;
-  --accent-text: #0a6c78;
-  --danger: #c4383a;
+  --accent-soft: #f4eddc;
+  --accent-text: #775b2a;
+  --brand: #cfb991;
+  --brand-hover: #c4ab7c;
+  --brand-fg: #14110a;
+  --danger: #b93033;
   --danger-fg: #ffffff;
   --danger-soft: #fbeaea;
-  --success: #1f7f55;
+  --success: #1a744c;
   --success-soft: #e6f4ec;
-  --warning: #a86d12;
-  --warning-soft: #fbf1df;
+  /* Orange, so that a waiting or paused dot is not mistaken for the gold of a working one. */
+  --warning: #a8480a;
+  --warning-soft: #fbeee1;
   --thumb: #ffffff;
-  --overlay: rgb(15 18 22 / 0.42);
-  --shadow-popover: 0 1px 2px rgb(16 20 26 / 0.06), 0 8px 24px -6px rgb(16 20 26 / 0.16);
-  --shadow-dialog: 0 2px 6px rgb(16 20 26 / 0.06), 0 24px 64px -12px rgb(16 20 26 / 0.28);
-  --shadow-composer: 0 1px 2px rgb(16 20 26 / 0.04), 0 6px 20px -8px rgb(16 20 26 / 0.12);
-  --viewer-bg: #f7f8f9;
+  --overlay: rgb(18 17 16 / 0.42);
+  --shadow-popover: 0 1px 2px rgb(20 17 10 / 0.06), 0 8px 24px -6px rgb(20 17 10 / 0.16);
+  --shadow-dialog: 0 2px 6px rgb(20 17 10 / 0.06), 0 24px 64px -12px rgb(20 17 10 / 0.28);
+  --shadow-composer: 0 1px 2px rgb(20 17 10 / 0.04), 0 6px 20px -8px rgb(20 17 10 / 0.12);
+  --viewer-bg: #f8f7f4;
   /* DAQ: low scores red, high scores blue, around a light midpoint on the 3D model. */
   --daq-neg: #e34948;
   --daq-pos: #2a78d6;
@@ -49,50 +59,58 @@
   --code-keyword: #8b3fb5;
   --code-string: #1c7c4d;
   --code-number: #a5560f;
-  --code-comment: #8a929c;
+  --code-comment: #8a8f95;
   --code-function: #1d5fc2;
   --code-builtin: #b23b72;
+  /* The terminal's cyan stays cyan: programs use it to mean something. */
+  --terminal-cyan: #0b7a88;
+  --terminal-cyan-bright: #0a6c78;
   color-scheme: light;
 }
 
 [data-theme="dark"] {
-  --canvas: #17181b;
-  --sidebar: #111214;
-  --subtle: #1f2124;
-  --hover: #26292d;
-  --elevated: #1e2023;
-  --inset: #131416;
-  --line: #2a2d31;
-  --line-strong: #3a3e44;
-  --fg: #eceef0;
-  --muted: #b1b7be;
-  --faint: #8b929b;
-  --accent: #3cb6c4;
-  --accent-hover: #58c5d1;
-  --accent-fg: #071417;
-  --accent-soft: rgb(60 182 196 / 0.13);
-  --accent-text: #6fcfda;
+  --canvas: #141414;
+  --sidebar: #0e0e0f;
+  --subtle: #1d1d1e;
+  --hover: #262626;
+  --elevated: #1c1c1d;
+  --inset: #101011;
+  --line: #2b2a29;
+  --line-strong: #3d3b38;
+  --fg: #f1eee7;
+  --muted: #b9b4a9;
+  --faint: #9a9488;
+  --accent: #cfb991;
+  --accent-hover: #dcc9a6;
+  --accent-fg: #14110a;
+  --accent-soft: rgb(207 185 145 / 0.14);
+  --accent-text: #d8c49c;
+  --brand: #cfb991;
+  --brand-hover: #dcc9a6;
+  --brand-fg: #14110a;
   --danger: #ef6f6a;
   --danger-fg: #1a0706;
   --danger-soft: rgb(239 111 106 / 0.12);
   --success: #4cc28a;
   --success-soft: rgb(76 194 138 / 0.12);
-  --warning: #e0a948;
-  --warning-soft: rgb(224 169 72 / 0.12);
+  --warning: #f08f4a;
+  --warning-soft: rgb(240 143 74 / 0.12);
   --overlay: rgb(0 0 0 / 0.55);
   --shadow-popover: 0 1px 2px rgb(0 0 0 / 0.3), 0 10px 28px -6px rgb(0 0 0 / 0.5);
   --shadow-dialog: 0 2px 6px rgb(0 0 0 / 0.3), 0 28px 72px -12px rgb(0 0 0 / 0.65);
   --shadow-composer: 0 1px 2px rgb(0 0 0 / 0.25), 0 8px 24px -10px rgb(0 0 0 / 0.5);
-  --viewer-bg: #121315;
+  --viewer-bg: #101011;
   --daq-neg: #e66767;
   --daq-pos: #3987e5;
   --daq-model-mid: #f0efec;
   --code-keyword: #d19af0;
   --code-string: #8fd6a8;
   --code-number: #f0b47a;
-  --code-comment: #6f7781;
+  --code-comment: #7a756c;
   --code-function: #8ab4f8;
   --code-builtin: #f28fb8;
+  --terminal-cyan: #3cb6c4;
+  --terminal-cyan-bright: #6fcfda;
   color-scheme: dark;
 }
 
@@ -116,6 +134,9 @@
   --color-accent-fg: var(--accent-fg);
   --color-accent-soft: var(--accent-soft);
   --color-accent-text: var(--accent-text);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-fg: var(--brand-fg);
   --color-danger: var(--danger);
   --color-danger-fg: var(--danger-fg);
   --color-danger-soft: var(--danger-soft);

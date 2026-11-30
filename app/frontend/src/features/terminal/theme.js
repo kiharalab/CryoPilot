@@ -2,7 +2,7 @@
 // light and dark themes. xterm needs plain colour strings, so the tokens are
 // read from :root at the moment the theme is applied.
 
-/** '#0b7a88' + 0.3 -> 'rgba(11, 122, 136, 0.3)'; other formats pass through unchanged. */
+/** '#8e6f3e' + 0.3 -> 'rgba(142, 111, 62, 0.3)'; other formats pass through unchanged. */
 function withAlpha(color, alpha) {
   const hex = color.replace('#', '')
   if (!/^[0-9a-f]{6}$/i.test(hex)) return color
@@ -32,7 +32,7 @@ export function terminalTheme() {
     yellow: token('--warning'),
     blue: token('--code-function'),
     magenta: token('--code-keyword'),
-    cyan: token('--accent'),
+    cyan: token('--terminal-cyan'),
     white: dark ? token('--muted') : token('--line-strong'),
     brightBlack: token('--faint'),
     brightRed: token('--danger'),
@@ -40,7 +40,7 @@ export function terminalTheme() {
     brightYellow: token('--code-number'),
     brightBlue: token('--code-function'),
     brightMagenta: token('--code-builtin'),
-    brightCyan: token('--accent-text'),
+    brightCyan: token('--terminal-cyan-bright'),
     brightWhite: dark ? token('--fg') : token('--muted'),
   }
 }

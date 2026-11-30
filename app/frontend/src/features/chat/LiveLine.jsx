@@ -1,12 +1,15 @@
 // The line under the transcript while an agent works. It says what the agent is
 // actually waiting for right now (the model, a tool, a CryoSPARC job, the
 // server), and the times beside each thing belong to that thing, so "Waiting
-// for the model" never shows how long the whole turn has run.
+// for the model" never shows how long the whole turn has run. It also tells the
+// mascot beside the CryoPilot name what to show (see features/mascot).
 import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import { formatDuration, stateLabel, toDate } from '../../lib/format'
 import { useNow } from '../../hooks/useNow'
 import { Button, StatusDot } from '../../components/ui'
+import { useSettled } from '../mascot/Mascot'
+import { useMascot } from '../mascot/mood'
 
 const JOB_POLL_MS = 15000
 const ACTIVE_JOB_STATES = new Set(['queued', 'launched', 'started', 'running', 'waiting'])
@@ -133,8 +136,11 @@ export function LiveLine({
   const waitingForModel = state === 'running' && !stepPending && !reasoning && !answer && !stopping && connected
   const modelWait = waitingForModel ? secondsSince(modelSince, now) : null
 
+  // The mascot (beside the CryoPilot name, not here) shows the P while the agent starts,
+  // thinks while the model works, and watches while a step or a CryoSPARC job runs.
   let label
   let dot = state || 'running'
+  let mood = 'idle'
   if (!connected) {
     label = 'Lost the connection to the server. Reconnecting'
     dot = 'interrupted'
@@ -144,15 +150,22 @@ export function LiveLine({
   } else if (state !== 'running') {
     // Starting up: the agent says exactly what it is doing.
     label = detail || stateLabel(state)
+    mood = 'logo'
   } else if (reasoning) {
     label = 'Thinking'
+    mood = 'thinking'
   } else if (answer) {
     label = 'Writing'
   } else if (stepPending) {
     label = jobs.length ? 'Waiting for CryoSPARC' : 'Running this step'
   } else {
     label = 'Waiting for the model'
+    mood = 'thinking'
   }
+  const face = useSettled(mood)
+  const setMood = useMascot((store) => store.setMood)
+  useEffect(() => setMood(face), [face, setMood])
+  useEffect(() => () => setMood(null), [setMood])
 
   const stuckStopping = stoppingSince && (now - stoppingSince) / 1000 >= FORCE_STOP_AFTER_S
 

@@ -141,7 +141,7 @@ export const Composer = forwardRef(function Composer(
               disabled={!submittable}
               className={cx(
                 'ml-1 flex h-8 w-8 items-center justify-center rounded-full transition-colors',
-                submittable ? 'bg-accent text-accent-fg hover:bg-accent-hover' : 'bg-subtle text-faint',
+                submittable ? 'bg-brand text-brand-fg hover:bg-brand-hover' : 'bg-subtle text-faint',
               )}
             >
               <ArrowUp size={16} strokeWidth={2.25} className={busy ? 'animate-pulse' : ''} />

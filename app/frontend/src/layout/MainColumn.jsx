@@ -16,6 +16,7 @@ import { ReportDialog } from '../features/report/ReportDialog'
 import { UpdateBanner } from '../features/update/UpdateNotice'
 import { SESSION_ICONS } from './Sidebar'
 import { BrandMark } from './Brand'
+import { LiveMark } from '../features/mascot/Mascot'
 
 const VIEW_TITLES = {
   home: 'New session',
@@ -64,6 +65,8 @@ function MainHeader() {
   return (
     <header className="flex h-12 shrink-0 items-center gap-1 px-3">
       {!sidebarOpen ? <IconButton icon={PanelLeftOpen} label="Show sidebar" onClick={() => toggleSidebar(true)} /> : null}
+      {/* The mascot lives beside the CryoPilot name in the sidebar; with the sidebar hidden it sits here. */}
+      {!sidebarOpen ? <LiveMark size={28} className="ml-1" /> : null}
       <div className="flex min-w-0 flex-1 items-center gap-2 px-1">
         {view.name === 'session' && session ? (
           <SessionTitle key={session.id} session={session} />
@@ -219,7 +222,7 @@ function NoProject({ hasProjects }) {
         }
       >
         <div className="flex flex-col items-center gap-3">
-          <BrandMark size={36} />
+          <BrandMark size={56} />
           <p className="text-lg font-semibold text-fg">{hasProjects ? 'Choose a project' : 'Start with a project'}</p>
           <p>
             A project keeps the reconstruction and modeling sessions for one sample together, with the files they share.

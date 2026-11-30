@@ -103,7 +103,7 @@ export function Sidebar() {
   return (
     <nav className="flex h-full min-w-0 flex-col" aria-label="Sessions">
       <div className="flex h-12 shrink-0 items-center justify-between px-3">
-        <Wordmark className="pl-1 text-[15px]" />
+        <Wordmark className="text-[16px]" />
         <IconButton icon={PanelLeftClose} label="Hide sidebar" size="sm" onClick={() => toggleSidebar(false)} />
       </div>
 
