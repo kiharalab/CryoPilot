@@ -7,7 +7,7 @@ import { api } from '../../lib/api'
 import { cx } from '../../lib/cx'
 import { formatRelative } from '../../lib/format'
 import { useApp } from '../../store/app'
-import { Button, ConfirmDialog, Switch } from '../../components/ui'
+import { Button, ConfirmDialog, Details, Switch } from '../../components/ui'
 import {
   KEY_SERVICES,
   KEY_VARIABLES,
@@ -86,7 +86,7 @@ function StatusBadge({ status }) {
   )
 }
 
-function AccountCard({ service }) {
+function AccountCard({ service, details }) {
   const setup = useApp((state) => state.setup)
   const setSetup = useApp((state) => state.setSetup)
   const toast = useApp((state) => state.toast)
@@ -175,6 +175,7 @@ function AccountCard({ service }) {
             <p className="min-w-0 truncate text-sm font-medium text-fg">
               <ServiceTitle service={service} />
             </p>
+            <Details>{details}</Details>
             <StatusBadge status={status} />
           </div>
           <p className="mt-0.5 truncate text-sm text-muted" title={status.detail}>
@@ -267,7 +268,8 @@ function RememberRow() {
   return (
     <SettingsRow
       title="Remember passwords on this computer"
-      description="Keeps the API key and passwords in ~/.cryopilot/app/credentials.json, readable only by your user account. When this is off, you sign in again each time CryoPilot starts."
+      description="Keeps the API key and passwords on this computer, readable only by your user account."
+      details="They are saved in ~/.cryopilot/app/credentials.json. When this is off, you sign in again each time CryoPilot starts."
       htmlFor="settings-remember"
     >
       <Switch
@@ -310,7 +312,7 @@ function BrowserAccessRow() {
 
   if (!enabled) return null
   return (
-    <SettingsRow title="This browser" description="Signed in with the access link printed when CryoPilot started. After you sign out, the app asks for the link again.">
+    <SettingsRow title="This browser" description="Signed in with the access link printed when CryoPilot started." details="After you sign out, the app asks for the link again.">
       <Button
         size="sm"
         icon={LogOut}
@@ -335,6 +337,7 @@ function BrowserAccessRow() {
 export function AccountsSection() {
   const reconstructionSupported = useApp((state) => Boolean(state.setup?.platform?.reconstruction_supported))
   const system = useApp((state) => state.setup?.platform?.system)
+  const cryozetaLocal = useApp((state) => state.setup?.cryozeta?.mode === 'local')
   return (
     <>
       <SettingsGroup>
@@ -342,14 +345,18 @@ export function AccountsSection() {
           {KEY_SERVICES.map((service) => (
             <AccountCard key={service} service={service} />
           ))}
-          <AccountCard service="cryosparc" />
-          {!reconstructionSupported ? (
-            <p className="-mt-1 px-1 text-xs text-muted">
-              The reconstruction agent runs on the Linux computer where CryoSPARC is installed, not on this {systemName(system) ? `${systemName(system)} ` : ''}computer. Signing in
-              here still lets the Maps panel read job results.
-            </p>
-          ) : null}
-          <AccountCard service="cryozeta" />
+          <AccountCard
+            service="cryosparc"
+            details={
+              reconstructionSupported
+                ? null
+                : `The reconstruction agent runs on the Linux computer where CryoSPARC is installed, not on this ${systemName(system) ? `${systemName(system)} ` : ''}computer. Signing in here still lets the Maps panel read job results.`
+            }
+          />
+          <AccountCard
+            service="cryozeta"
+            details={cryozetaLocal ? 'CryoZeta runs on this computer (Settings > Modeling), so new jobs do not use this account.' : null}
+          />
         </div>
       </SettingsGroup>
       <SettingsGroup title="Security">

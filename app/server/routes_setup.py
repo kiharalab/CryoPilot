@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 from typing import Any
 
@@ -235,6 +236,23 @@ async def put_settings(request: Request) -> dict[str, Any]:
                 value = str(cryozeta[key] or "").strip()
                 changed = changed or value != saved.get(key)
                 saved[key] = value
+        # Local CryoZeta: none of these sign out of the EM server.
+        if "mode" in cryozeta:
+            if cryozeta["mode"] not in ("server", "local"):
+                raise api_error(400, "CryoZeta runs on the EM server or on this computer.")
+            saved["mode"] = cryozeta["mode"]
+        if "local_path" in cryozeta:
+            saved["local_path"] = str(cryozeta["local_path"] or "").strip()
+        if "local_gpus" in cryozeta:
+            try:
+                saved["local_gpus"] = cryozeta_bridge.parse_gpu_list(cryozeta["local_gpus"] or [])
+            except (TypeError, ValueError):
+                raise api_error(400, "Choose GPUs by their numbers, for example 0 and 1.")
+        if "msa_server" in cryozeta:
+            server = str(cryozeta["msa_server"] or "").strip().rstrip("/")
+            if server and not server.startswith(("https://", "http://")):
+                raise api_error(400, "The MSA server must be an https:// address.")
+            saved["msa_server"] = server
         if cryozeta.get("password"):
             credentials.set("cryozeta_password", str(cryozeta["password"]))
             changed = True
@@ -364,6 +382,20 @@ def test_cryosparc() -> dict[str, Any]:
     saved["verified_at"] = _now()
     store.set_setting("cryosparc", saved)
     return result
+
+
+@router.post("/api/settings/cryozeta/local/check")
+async def check_local_cryozeta(request: Request) -> dict[str, Any]:
+    """Check a CryoZeta folder (the saved one unless the body names another) and list the GPUs."""
+
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    path = body.get("path") if isinstance(body, dict) else None
+    if path is None:
+        path = (store.get_setting("cryozeta", {}) or {}).get("local_path") or ""
+    return await asyncio.to_thread(cryozeta_bridge.check_local, str(path))
 
 
 @router.post("/api/settings/cryozeta/test")

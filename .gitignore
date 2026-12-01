@@ -64,6 +64,7 @@ P[0-9]*/
 # Modeling agent: built programs, web app workspaces, and runs started from the terminal
 /modeling_agent/.deps/
 /modeling_agent/workspaces/
+/modeling_agent/cryozeta_jobs/
 /modeling_agent/modelling_results/
 /modeling_agent/modeling_*/
 

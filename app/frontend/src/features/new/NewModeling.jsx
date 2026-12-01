@@ -137,7 +137,9 @@ export function NewModeling({ initialAttachments }) {
   // The chosen model's API key: Claude models run on Anthropic, Gemini models on Google.
   const keyService = modelService(model)
   const keyReady = Boolean(setup?.[keyService]?.configured)
-  const cryozetaReady = Boolean(setup?.cryozeta?.username && setup?.cryozeta?.password_set)
+  // Signed in to the EM server, or a working CryoZeta installation on this computer.
+  const cryozetaReady = Boolean(setup?.cryozeta?.ready)
+  const cryozetaLocal = setup?.cryozeta?.mode === 'local'
   const cryosparcSignedIn = Boolean(setup?.cryosparc?.email && setup?.cryosparc?.password_set)
   const tools = setup?.modeling_tools
   const missingTools = tools ? REQUIRED_TOOLS.filter(([key]) => tools[key] && !tools[key].ok).map(([, label]) => label) : []
@@ -247,8 +249,8 @@ export function NewModeling({ initialAttachments }) {
           />
 
           {activeSuggestion?.needsCryozeta && !cryozetaReady ? (
-            <SetupNotice className="mt-3" settingsSection="accounts">
-              {setupMessage('cryozeta')}
+            <SetupNotice className="mt-3" settingsSection={cryozetaLocal ? 'modeling' : 'accounts'}>
+              {cryozetaLocal ? `CryoZeta on this computer is not ready: ${setup?.cryozeta?.local?.problems?.[0] || 'check it in Settings > Modeling.'}` : setupMessage('cryozeta')}
             </SetupNotice>
           ) : null}
 

@@ -78,7 +78,7 @@ export function servicesNeedingSignIn(setup) {
   if (!setup?.onboarded) return []
   const services = defaultModelServices(setup.defaults).filter((service) => !setup[service]?.configured)
   if (setup.platform?.reconstruction_supported && setup.cryosparc?.email && !setup.cryosparc?.password_set) services.push('cryosparc')
-  if (setup.cryozeta?.username && !setup.cryozeta?.password_set) services.push('cryozeta')
+  if (setup.cryozeta?.mode !== 'local' && setup.cryozeta?.username && !setup.cryozeta?.password_set) services.push('cryozeta')
   return services
 }
 

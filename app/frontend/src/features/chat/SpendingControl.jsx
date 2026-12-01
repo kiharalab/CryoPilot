@@ -6,7 +6,7 @@ import { CircleDollarSign } from 'lucide-react'
 import { api } from '../../lib/api'
 import { formatTokens, formatUsd } from '../../lib/format'
 import { useApp } from '../../store/app'
-import { Button, Input, Popover, PopoverContent, PopoverTrigger } from '../../components/ui'
+import { Button, Details, Input, Popover, PopoverContent, PopoverTrigger } from '../../components/ui'
 
 function useLimitSaver(session) {
   const patchSession = useApp((state) => state.patchSession)
@@ -63,10 +63,12 @@ export function PausedCard({ session, detail }) {
   const { save, busy, error } = useLimitSaver(session)
   return (
     <div className="mt-4 rounded-xl border border-line bg-elevated px-4 py-3">
-      <p className="text-sm font-medium text-fg">Paused at the spending limit</p>
+      <p className="flex items-center gap-1.5 text-sm font-medium text-fg">
+        Paused at the spending limit
+        <Details>The agent has lost nothing and is waiting to send its next request.</Details>
+      </p>
       <p className="mt-0.5 text-sm text-muted">
-        {detail || `This session has used about ${formatUsd(usage?.cost_usd)}.`} The agent has lost nothing and is waiting to send its next request. Raise the limit
-        to continue, or stop the agent.
+        {detail || `This session has used about ${formatUsd(usage?.cost_usd)}.`} Raise the limit to continue, or stop the agent.
       </p>
       <div className="mt-2.5 flex flex-wrap items-center gap-2">
         <LimitField id="paused-limit" value={value} onChange={setValue} disabled={busy} onEnter={() => save(value)} />
@@ -111,8 +113,10 @@ export function SpendingControl({ session, open, onOpenChange }) {
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" side="top" className="w-[320px] p-4">
-        <p className="text-sm font-medium text-fg">Estimated cost: {figure}</p>
-        <p className="mt-0.5 text-xs text-muted">From list prices as of {usage.prices_as_of}. Your provider's invoice is the exact figure.</p>
+        <p className="flex items-center gap-1.5 text-sm font-medium text-fg">
+          Estimated cost: {figure}
+          <Details>From list prices as of {usage.prices_as_of}. Your provider&apos;s invoice is the exact figure.</Details>
+        </p>
         {!known ? (
           <p className="mt-2 text-xs text-warning">
             {usage.unpriced_models.join(', ')} has no listed price in this version of CryoPilot, so the estimate leaves it out and the spending limit cannot stop it.
@@ -131,10 +135,12 @@ export function SpendingControl({ session, open, onOpenChange }) {
           <dd className="text-right tabular-nums text-fg">{formatTokens(usage.output_tokens)}</dd>
         </dl>
         <div className="mt-3 border-t border-line pt-3">
-          <label htmlFor="session-limit" className="text-xs font-medium text-fg">
-            Spending limit for this session
-          </label>
-          <p className="mt-0.5 text-xs text-muted">The run pauses before its next model request once it reaches this. A CryoSPARC job already running finishes first.</p>
+          <div className="flex items-center gap-1.5">
+            <label htmlFor="session-limit" className="text-xs font-medium text-fg">
+              Spending limit for this session
+            </label>
+            <Details>The run pauses before its next model request once it reaches this. A CryoSPARC job already running finishes first.</Details>
+          </div>
           <div className="mt-2 flex items-center gap-2">
             <LimitField id="session-limit" value={value} onChange={setValue} disabled={busy} onEnter={() => save(value)} />
             <Button size="sm" variant="secondary" loading={busy} onClick={() => save(value)}>

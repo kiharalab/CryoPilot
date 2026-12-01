@@ -101,6 +101,22 @@ plus protein/DNA/RNA FASTA inputs, check job state, and download a completed
 mmCIF model. Credentials are read by deterministic client code and are never
 accepted as agent tool arguments.
 
+With `CRYOZETA_MODE=local`, the same four tools run CryoZeta on this computer
+instead (`cryozeta_local.py`). A submission copies the map into a job folder,
+`cryozeta_jobs/local-<date>-<time>-<id>/`, and starts a runner in the
+background. The runner gets the MSAs from a ColabFold MMseqs2 server, writes
+CryoZeta's input JSON, waits for a free GPU from the allowed ones, and runs the
+installation's `inference_demo.sh` (`large_inference_demo.sh` above 2,800
+residues). It then writes the candidates as the models of one mmCIF, like the
+EM server's `CryoZeta_model_all.cif`. The MSA files are split the way
+CryoZeta's own example MSAs are: `uniref100_hits.a3m` holds ColabFold's UniRef
+hits and `mmseqs_other_hits.a3m` its environmental hits. RNA chains get only
+their own sequence, as ColabFold has no RNA search. MSAs are cached by sequence.
+A lock file per GPU and computer keeps two jobs off one GPU, and the CryoZeta
+check refuses a pixi older than 0.84.2 and pixi environments built for another
+kind of computer. A local job keeps running when the session stops;
+`job.json`, `runner.log`, and `cryozeta.log` in its folder show its state.
+
 The terminal streams observable agent activity while the run is in progress:
 
 - model-provided reasoning summaries under `[reasoning]`
@@ -163,6 +179,19 @@ export CRYOZETA_PASSWORD
 `CRYOZETA_BASE_URL` is optional and defaults to
 `https://em.kiharalab.org`.
 
+To run CryoZeta on this computer instead, point the agent at a CryoZeta checkout
+after its setup (`pixi run setup`, which also downloads the weights):
+
+```bash
+export CRYOZETA_MODE=local
+export CRYOZETA_LOCAL_PATH=/path/to/CryoZeta
+export CRYOZETA_LOCAL_GPUS=1,2            # optional; empty means any GPU
+export CRYOZETA_MSA_SERVER=https://api.colabfold.com   # optional
+```
+
+A job waits for a GPU with about 30 GB free (`CRYOZETA_LOCAL_MIN_FREE_MB`).
+The protein sequences go to the MSA server.
+
 ## Run
 
 ```bash
@@ -176,8 +205,8 @@ uv run python modeller.py "submit a CryoZeta structure-modeling job using map da
 ```
 
 CryoZeta jobs can take hours. After submission, the agent calls
-`wait_for_cryozeta`, which checks immediately and then every 30 minutes without
-a deadline until the server reports success. A terminal failure ends the wait
+`wait_for_cryozeta`, which checks immediately and then every 30 minutes (every 5
+minutes for a local job) without a deadline until the job succeeds. A terminal failure ends the wait
 with an error. Ctrl-C stops the local wait without cancelling the remote job.
 
 After `uv sync`, this equivalent command also works while the virtual
@@ -224,6 +253,7 @@ modeling_agent/
   prompts.py              concise agent instructions
   tools.py                local agent tools
   cryozeta_client.py      EM-server authentication and job API client
+  cryozeta_local.py       CryoZeta on this computer: MSAs, GPU choice, runner
   daq/daq_compute.py      standalone DAQ bridge
   map_utils.py           MRC coordinates, 1 Å resampling, and map-only reflection
   pdb_homologs.py         experimental PDB search and reference extraction
@@ -235,5 +265,5 @@ modeling_agent/
   models/                 local ONNX and MLX DAQ weights
   data/                   downloaded EMDB/PDB example pair
   outputs/                generated DAQ and PyMOL artifacts
-  tests/                  offline CryoZeta client contract tests
+  tests/                  offline tests, including both CryoZeta clients
 ```

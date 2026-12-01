@@ -28,6 +28,7 @@ from .events import EventBus
 from .processes import ProcessManager
 from .store import AppStore, NotFound
 from .trace import HarnessTraceReader, TraceError
+from ..version import VERSION
 
 ensure_directories()
 
@@ -156,14 +157,28 @@ def cryosparc_credentials(required: bool = True) -> tuple[str, str, str] | None:
 
 
 def cryozeta_settings() -> dict[str, Any]:
+    """Where CryoZeta runs: the EM server (the default, with its sign-in) or a
+    CryoZeta installation on this computer, with the GPUs it may use and the
+    ColabFold server it gets MSAs from. "ready" says whether modeling can submit."""
+
     saved = store.get_setting("cryozeta", {}) or {}
     base_url = saved.get("base_url") or os.environ.get("CRYOZETA_BASE_URL") or cryozeta_bridge.DEFAULT_BASE_URL
     username = saved.get("username") or os.environ.get("CRYOZETA_USERNAME") or ""
+    password_set = credentials.is_set("cryozeta_password")
+    mode = "local" if saved.get("mode") == "local" else "server"
+    local_path = saved.get("local_path") or ""
+    local = cryozeta_bridge.check_installation(local_path) if mode == "local" or local_path else None
     return {
         "base_url": base_url,
         "username": username,
-        "password_set": credentials.is_set("cryozeta_password"),
+        "password_set": password_set,
         "verified_at": saved.get("verified_at"),
+        "mode": mode,
+        "local_path": local_path,
+        "local_gpus": list(saved.get("local_gpus") or []),
+        "msa_server": saved.get("msa_server") or cryozeta_bridge.DEFAULT_MSA_SERVER,
+        "local": local,
+        "ready": bool(local and local["ok"]) if mode == "local" else bool(username and password_set),
     }
 
 
@@ -197,6 +212,13 @@ def driver_env(agent: str, *, guide: str | None = None, web_tools: bool = False)
                 "CRYOZETA_BASE_URL": cryozeta["base_url"],
                 "CRYOZETA_USERNAME": cryozeta["username"],
                 "CRYOZETA_PASSWORD": credentials.get("cryozeta_password"),
+                # New jobs follow the mode; jobs already submitted locally are
+                # found by their "local-" IDs whatever the mode is now.
+                "CRYOZETA_MODE": cryozeta["mode"],
+                "CRYOZETA_LOCAL_PATH": cryozeta["local_path"],
+                "CRYOZETA_LOCAL_GPUS": ",".join(str(gpu) for gpu in cryozeta["local_gpus"]),
+                "CRYOZETA_MSA_SERVER": cryozeta["msa_server"],
+                "CRYOPILOT_VERSION": VERSION,
             }
         )
     if guide:

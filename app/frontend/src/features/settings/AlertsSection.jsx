@@ -221,11 +221,10 @@ export function AlertsSection() {
   const toggle = (changes) => saveAlerts(changes).catch(() => {})
   return (
     <>
-      <p className="mb-6 text-sm text-muted">
-        Hear about a run when you are away from CryoPilot. An alert says what happened, the session and project names, the time, and the cost, and links to this server.
-        Nothing is sent until you add a destination.
-      </p>
-      <SettingsGroup title="Where to send alerts">
+      <SettingsGroup
+        title="Where to send alerts"
+        details="Hear about a run when you are away from CryoPilot. An alert says what happened, the session and project names, the time, and the cost, and links to this server. Nothing is sent until you add a destination."
+      >
         <WebhookCard />
         <EmailCard />
         <TestRow />
@@ -252,7 +251,8 @@ export function AlertsSection() {
         ))}
         <SettingsRow
           title="Include the agent's last message"
-          description="Adds up to 500 characters of the agent's message or the error. That text may describe unpublished work, and it leaves this computer."
+          description="Adds up to 500 characters of the agent's message or the error."
+          details="That text may describe unpublished work, and it leaves this computer."
           htmlFor="alert-message"
         >
           <Switch id="alert-message" label="Include the agent's last message" checked={alerts.include_message} onCheckedChange={(checked) => toggle({ include_message: checked })} />
@@ -284,7 +284,17 @@ export function SpendingSection() {
       <SettingsGroup>
         <SettingsRow
           title="Spending limit per session"
-          description="New sessions start with this limit. A session pauses before its next model request once it reaches it, and you can raise it there. Leave it empty for no limit."
+          description="New sessions start with this limit. Leave it empty for no limit."
+          details={
+            <>
+              <p>A session pauses before its next model request once it reaches the limit, and you can raise it there.</p>
+              <p>
+                Costs are estimates from each provider&apos;s list prices as of {pricesAsOf}. Your provider&apos;s invoice is the exact figure. A model with no listed price in this
+                version shows tokens only, and the limit cannot stop it. A CryoSPARC job or tool that is already running finishes before the run pauses, and it costs nothing in
+                tokens while it runs.
+              </p>
+            </>
+          }
           htmlFor="settings-spending-limit"
           error={error}
         >
@@ -305,10 +315,6 @@ export function SpendingSection() {
           </div>
         </SettingsRow>
       </SettingsGroup>
-      <p className="mt-4 text-sm text-muted">
-        Costs are estimates from each provider&apos;s list prices as of {pricesAsOf}. Your provider&apos;s invoice is the exact figure. A model with no listed price in this version shows tokens only,
-        and the limit cannot stop it. A CryoSPARC job or tool that is already running finishes before the run pauses, and it costs nothing in tokens while it runs.
-      </p>
     </>
   )
 }

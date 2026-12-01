@@ -2,7 +2,7 @@
 // license, first-run setup, and signing in again. Also the layout of one
 // setup step, with its title, content, and Back/Continue footer.
 import { cx } from '../../lib/cx'
-import { Button } from '../../components/ui'
+import { Button, Details } from '../../components/ui'
 
 export function SetupPage({ children, width = 'max-w-[520px]', centered = false }) {
   return (
@@ -18,10 +18,16 @@ export function Code({ children }) {
 }
 
 // ------------------------------------------------------------ setup steps
-export function StepLayout({ title, description, children, footer }) {
+/** One setup step. `details` shows on hover beside the title, for what does not need to be on the page. */
+export function StepLayout({ title, description, details, children, footer }) {
   return (
     <section className="mt-10 flex flex-1 flex-col">
-      <h1 className="text-xl font-semibold tracking-[-0.01em]">{title}</h1>
+      <h1 className="flex items-center gap-2 text-xl font-semibold tracking-[-0.01em]">
+        {title}
+        <Details label={`More about ${title}`} side="bottom">
+          {details}
+        </Details>
+      </h1>
       {description ? <p className="mt-1.5 text-sm text-muted">{description}</p> : null}
       <div className="mt-6">{children}</div>
       <div className="mt-8 flex items-center gap-2">{footer}</div>

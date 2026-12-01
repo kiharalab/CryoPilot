@@ -83,7 +83,7 @@ export const api = {
   acceptLicense: () => request('/api/license/accept', { method: 'POST' }), // -> setup payload
   completeSetup: () => request('/api/setup/complete', { method: 'POST' }),
   // body: {openai:{api_key}|{clear:true}, cryosparc:{url,email,password,clear_password},
-  //        cryozeta:{base_url,username,password,clear_password}, processing_guide,
+  //        cryozeta:{base_url,username,password,clear_password,mode:'server'|'local',local_path,local_gpus:[n],msa_server}, processing_guide,
   //        remember_credentials, defaults:{...}} -> setup payload
   // Sends a test alert to each destination set in Settings: {results:[{channel, ok, error?}], alerts}
   testAlerts: () => request('/api/settings/alerts/test', { method: 'POST' }),
@@ -93,6 +93,8 @@ export const api = {
   testGemini: () => request('/api/settings/gemini/test', { method: 'POST' }),
   testCryosparc: () => request('/api/settings/cryosparc/test', { method: 'POST' }),
   testCryozeta: () => request('/api/settings/cryozeta/test', { method: 'POST' }),
+  // Checks a CryoZeta folder (the saved one without a path): {ok, path, problems:[...], environments, pixi, gpus:[{index,name,memory_mb,used_mb}]}
+  checkLocalCryozeta: (path) => request('/api/settings/cryozeta/local/check', { method: 'POST', body: path == null ? {} : { path } }),
   refreshModelingTools: () => request('/api/settings/modeling-tools/refresh', { method: 'POST' }),
   guides: () => request('/api/guides'), // {guides:[{id,label,title,description,sections,available}], selected, default}
   guide: (id) => request(`/api/guides/${enc(id)}`), // {id,label,path,markdown}

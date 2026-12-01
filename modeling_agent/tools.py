@@ -20,6 +20,7 @@ from agents import ToolOutputImage, ToolOutputText, function_tool
 from PIL import Image
 
 from cryozeta_client import CryoZetaClient, CryoZetaError
+from cryozeta_local import LocalCryoZetaClient, is_local_job
 from map_utils import flip_map_copy, read_mrc
 import map_views
 import refinement
@@ -35,6 +36,8 @@ DAQ_SCRIPT = CODE_ROOT / "daq" / "daq_compute.py"
 SUPPORT_SCRIPT = CODE_ROOT / "chimerax_support.py"
 MAX_TEXT_OUTPUT = 24_000
 CRYOZETA_POLL_INTERVAL_SECONDS = 30 * 60
+# A local job is on this computer, so checking it more often costs nothing.
+CRYOZETA_LOCAL_POLL_INTERVAL_SECONDS = 5 * 60
 CRYOZETA_SUCCESS_STATUSES = frozenset(
     {"complete", "completed", "finished", "succeeded", "success"}
 )
@@ -1078,7 +1081,20 @@ def refine_rosetta(model_path: str, map_path: str, resolution: float, output_dir
 _CRYOZETA_SUBMISSIONS = 0
 
 
-def _authenticated_cryozeta_client() -> CryoZetaClient:
+def _cryozeta_runs_locally() -> bool:
+    return os.environ.get("CRYOZETA_MODE", "").strip().lower() == "local"
+
+
+def _authenticated_cryozeta_client(job_id: str | None = None) -> CryoZetaClient | LocalCryoZetaClient:
+    """The EM server client, or the local one. A new job follows the setting; an
+    existing job goes to where it was submitted, which its ID shows."""
+
+    local = is_local_job(job_id) if job_id else _cryozeta_runs_locally()
+    if local:
+        client = LocalCryoZetaClient.from_environment()
+        if not job_id:
+            client.login_from_environment()
+        return client
     client = CryoZetaClient.from_environment()
     client.login_from_environment()
     return client
@@ -1098,15 +1114,17 @@ def submit_cryozeta(
     resolution: float = 3.0,
     job_note: str = "",
 ) -> str:
-    """Submit a CryoZeta structure-modeling job to the Kihara Lab EM server.
+    """Submit a CryoZeta structure-modeling job.
 
     CryoZeta builds the assembly into the density above `contour_level` and returns five
-    candidate models. A job occupies the shared server for roughly one to several hours, so
-    submit when you have chosen the map (hand, version) and contour you believe will give the
-    best model, and resubmit only when you expect a better result. Each run may submit at most
-    MODELING_MAX_CRYOZETA_JOBS jobs (default 3). Authentication is read from the environment;
-    never pass credentials as arguments. Submission is an external side effect: call it only
-    when the user has asked for modeling.
+    candidate models. Settings decide where it runs: the Kihara Lab EM server, or a CryoZeta
+    installation on this computer (job IDs starting with "local-"), which first searches MSAs on
+    a ColabFold server and then waits for a free GPU. A job takes roughly one to several hours
+    either way, so submit when you have chosen the map (hand, version) and contour you believe
+    will give the best model, and resubmit only when you expect a better result. Each run may
+    submit at most MODELING_MAX_CRYOZETA_JOBS jobs (default 3). Authentication is read from the
+    environment; never pass credentials as arguments. Submission is an external side effect: call
+    it only when the user has asked for modeling. A local job keeps running if the session stops.
 
     Args:
         map_path: Workspace path to the .map or .mrc file to model into.
@@ -1152,7 +1170,7 @@ def check_cryozeta_job(job_id: str) -> str:
         job_id: Job identifier returned by submit_cryozeta.
     """
     print(f"◆ CryoZeta: checking job {job_id}", flush=True)
-    client = _authenticated_cryozeta_client()
+    client = _authenticated_cryozeta_client(job_id)
     status = client.job_status(job_id)
     if status["result_ready"]:
         status["result"] = client.result_metadata(job_id)
@@ -1160,19 +1178,22 @@ def check_cryozeta_job(job_id: str) -> str:
 
 
 async def _wait_for_cryozeta_success(
-    client: CryoZetaClient,
+    client: CryoZetaClient | LocalCryoZetaClient,
     job_id: str,
     *,
-    poll_interval_seconds: float = CRYOZETA_POLL_INTERVAL_SECONDS,
+    poll_interval_seconds: float | None = None,
     sleeper=asyncio.sleep,
 ) -> dict:
+    if poll_interval_seconds is None:
+        poll_interval_seconds = (CRYOZETA_LOCAL_POLL_INTERVAL_SECONDS if is_local_job(job_id)
+                                 else CRYOZETA_POLL_INTERVAL_SECONDS)
     interval = float(poll_interval_seconds)
     if interval <= 0:
         raise ValueError("CryoZeta poll interval must be greater than zero.")
 
     poll_count = 0
     while True:
-        if poll_count:
+        if poll_count and not is_local_job(job_id):
             client.login_from_environment()
         status = client.job_status(job_id)
         poll_count += 1
@@ -1188,9 +1209,10 @@ async def _wait_for_cryozeta_success(
             message = status.get("message") or status.get("status") or "failed"
             raise CryoZetaError(f"CryoZeta job {job_id} failed: {message}")
 
+        detail = f" ({status['message']})" if is_local_job(job_id) and status.get("message") else ""
         print(
-            f"◆ CryoZeta: job {job_id} is {status.get('status', 'Unknown')}; "
-            "checking again in 30 minutes",
+            f"◆ CryoZeta: job {job_id} is {status.get('status', 'Unknown')}{detail}; "
+            f"checking again in {max(1, round(interval / 60))} minutes",
             flush=True,
         )
         await sleeper(interval)
@@ -1200,16 +1222,16 @@ async def _wait_for_cryozeta_success(
 async def wait_for_cryozeta(job_id: str) -> str:
     """Block the agent loop until a CryoZeta job succeeds.
 
-    The job is checked immediately and then every 30 minutes with no deadline.
-    Authentication is refreshed between polls. A terminal server failure stops
-    the wait with an error. Ctrl-C interrupts the local wait but does not cancel
-    the remote CryoZeta job.
+    The job is checked immediately and then every 30 minutes (5 minutes for a local
+    job) with no deadline. Authentication is refreshed between polls. A failed job
+    stops the wait with an error. Ctrl-C interrupts the wait but does not cancel
+    the CryoZeta job.
 
     Args:
         job_id: Job identifier returned by submit_cryozeta.
     """
     print(f"◆ CryoZeta: waiting for job {job_id}", flush=True)
-    client = _authenticated_cryozeta_client()
+    client = _authenticated_cryozeta_client(job_id)
     status = await _wait_for_cryozeta_success(client, job_id)
     return json.dumps(status, indent=2)
 
@@ -1235,7 +1257,7 @@ def download_cryozeta_result(job_id: str, output_path: str = "") -> str:
     if destination.suffix.lower() not in {".cif", ".mmcif"}:
         raise ValueError("CryoZeta result output must end in .cif or .mmcif.")
     print(f"◆ CryoZeta: downloading job {job_id}", flush=True)
-    client = _authenticated_cryozeta_client()
+    client = _authenticated_cryozeta_client(job_id)
     result = client.download_result(job_id, destination)
     return json.dumps(result, indent=2)
 

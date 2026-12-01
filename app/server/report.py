@@ -543,6 +543,19 @@ def _measurement_for(runs: list[dict[str, Any]], tool: str, final_digest: str | 
     return (results[-1]["output"], False) if results else (None, False)
 
 
+CRYOZETA_TOOLS = {"submit_cryozeta", "download_cryozeta_result", "check_cryozeta_job", "wait_for_cryozeta"}
+
+
+def _cryozeta_ran_locally(runs: list[dict[str, Any]]) -> bool:
+    """Whether the run's CryoZeta jobs ran on this computer (job IDs "local-...")."""
+
+    return any(
+        str((run["output"] or {}).get("job_id") or "").startswith("local-")
+        for run in runs
+        if run["name"] in CRYOZETA_TOOLS and isinstance(run["output"], dict)
+    )
+
+
 def _software_versions(runs: list[dict[str, Any]]) -> list[list[str]]:
     used = {run["name"] for run in runs}
     rows = []
@@ -569,8 +582,8 @@ def _software_versions(runs: list[dict[str, Any]]) -> list[list[str]]:
         for name, label in (("pymol", "PyMOL"), ("chimerax", "ChimeraX")):
             if path_of(name):
                 rows.append([label, path_of(name)])
-    if used & {"submit_cryozeta", "download_cryozeta_result", "check_cryozeta_job", "wait_for_cryozeta"}:
-        rows.append(["CryoZeta", "web server"])
+    if used & CRYOZETA_TOOLS:
+        rows.append(["CryoZeta", "local installation, MSAs from a ColabFold server" if _cryozeta_ran_locally(runs) else "web server"])
     return rows
 
 
@@ -589,7 +602,11 @@ def modeling_methods(runs: list[dict[str, Any]], validation: dict[str, Any] | No
     used = f" using {model}" + (f" at {agent['effort']} reasoning effort" if agent.get("effort") else "") if model else ""
     sentences = [f"The atomic model was built by the modeling agent of CryoPilot {VERSION}{used}."]
     if counts.get("download_cryozeta_result") or counts.get("submit_cryozeta"):
-        sentences.append("Candidate structures were predicted with CryoZeta.")
+        sentences.append(
+            "Candidate structures were predicted with a local installation of CryoZeta, with multiple sequence alignments from the ColabFold MMseqs2 server."
+            if _cryozeta_ran_locally(runs)
+            else "Candidate structures were predicted with CryoZeta."
+        )
     if counts.get("download_pdb_homolog"):
         sentences.append("Homologous structures were taken from the PDB.")
     if counts.get("compare_map_hands") or counts.get("flip_map"):

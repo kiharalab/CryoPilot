@@ -10,7 +10,7 @@ const SETUP_MESSAGES = {
   anthropic: 'Add your Anthropic API key in Settings to run a Claude model.',
   gemini: 'Add your Gemini API key in Settings to run a Gemini model.',
   cryosparc: 'Sign in to CryoSPARC in Settings to start a reconstruction.',
-  cryozeta: 'Sign in to CryoZeta in Settings to build models from a sequence.',
+  cryozeta: 'Sign in to CryoZeta in Settings, or set up CryoZeta on this computer under Modeling, to build models from a sequence.',
 }
 
 /** Message for a missing credential named by ApiError.setup. */

@@ -5,7 +5,7 @@ import { ChevronDown } from 'lucide-react'
 import { api } from '../../lib/api'
 import { cx } from '../../lib/cx'
 import { useApp } from '../../store/app'
-import { Input, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Segmented } from '../../components/ui'
+import { Details, Input, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Segmented } from '../../components/ui'
 import { EFFORTS } from '../new/AgentChips'
 import { loadAccountModels, modelGroups, suggestedModels, supportsEffort } from '../setup/services'
 
@@ -28,19 +28,24 @@ export function useSaveSettings() {
   )
 }
 
-/** A heading for a group of rows inside a settings section. */
-export function SettingsGroup({ title, description, children, className }) {
+/** A heading for a group of rows inside a settings section. `details` shows on hover beside the title. */
+export function SettingsGroup({ title, description, details, children, className }) {
   return (
     <section className={cx('mt-8 first:mt-0', className)}>
-      {title ? <h3 className="text-sm font-semibold text-fg">{title}</h3> : null}
+      {title ? (
+        <h3 className="flex items-center gap-1.5 text-sm font-semibold text-fg">
+          {title}
+          <Details label={`More about ${title}`}>{details}</Details>
+        </h3>
+      ) : null}
       {description ? <p className="mt-0.5 text-sm text-muted">{description}</p> : null}
       <div className={title || description ? 'mt-3' : ''}>{children}</div>
     </section>
   )
 }
 
-/** Label and description on the left, the control on the right (or below with `stacked`). */
-export function SettingsRow({ title, description, htmlFor, error, stacked = false, children }) {
+/** Label and description on the left, the control on the right (or below with `stacked`). `details` shows on hover beside the label. */
+export function SettingsRow({ title, description, details, htmlFor, error, stacked = false, children }) {
   return (
     <div
       className={cx(
@@ -49,9 +54,12 @@ export function SettingsRow({ title, description, htmlFor, error, stacked = fals
       )}
     >
       <div className="min-w-[200px] flex-1">
-        <label htmlFor={htmlFor} className="block text-sm font-medium text-fg">
-          {title}
-        </label>
+        <div className="flex items-center gap-1.5">
+          <label htmlFor={htmlFor} className="block text-sm font-medium text-fg">
+            {title}
+          </label>
+          <Details label={`More about ${title}`}>{details}</Details>
+        </div>
         {description ? <p className="mt-0.5 text-sm text-muted">{description}</p> : null}
         {error ? <p className="mt-1 text-xs text-danger">{error}</p> : null}
       </div>

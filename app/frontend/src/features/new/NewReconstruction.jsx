@@ -9,7 +9,7 @@ import { cx } from '../../lib/cx'
 import { formatRelative, toDate } from '../../lib/format'
 import { useApp } from '../../store/app'
 import { Composer } from '../../components/Composer'
-import { Button, Field, InlineError, Input, Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger, Segmented, Switch } from '../../components/ui'
+import { Button, Details, Field, InlineError, Input, Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger, Segmented, Switch } from '../../components/ui'
 import { PathInput } from './PathInput'
 import { ProjectPicker, findProject, useCryosparcProjects } from './ProjectPicker'
 import { GuideChip, ModelChip, RECONSTRUCTION_EFFORTS } from './AgentChips'
@@ -394,11 +394,18 @@ export function NewReconstruction() {
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
         <div className="@container mx-auto flex w-full max-w-[760px] flex-col gap-5 px-4 pb-6 pt-6 sm:px-6">
           <div>
-            <h1 className="text-xl font-semibold tracking-[-0.015em] text-fg">Start a reconstruction</h1>
+            <h1 className="flex items-center gap-2 text-xl font-semibold tracking-[-0.015em] text-fg">
+              Start a reconstruction
+              <Details label="More about reconstruction sessions" side="bottom">
+                {continuing
+                  ? 'It surveys the jobs already in the project, then runs one job at a time toward your goal in a new workspace. It reports back when it is done or needs you.'
+                  : 'It runs one job at a time toward your goal and reports back when it is done or needs you.'}
+              </Details>
+            </h1>
             <p className="mt-1 max-w-[620px] text-sm text-muted">
               {continuing
-                ? 'The reconstruction agent continues a CryoSPARC project that you or an earlier session started. It surveys the jobs already there, then runs one job at a time toward your goal in a new workspace. It reports back when it is done or needs you.'
-                : 'The reconstruction agent creates a CryoSPARC project for this dataset and runs one job at a time toward your goal. It reports back when it is done or needs you.'}
+                ? 'The reconstruction agent continues a CryoSPARC project that you or an earlier session started.'
+                : 'The reconstruction agent creates a CryoSPARC project for this dataset and processes it.'}
             </p>
             <Segmented
               ariaLabel="Start from"

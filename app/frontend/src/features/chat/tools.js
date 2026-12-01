@@ -109,7 +109,7 @@ const MODELING_TOOLS = {
     icon: Hourglass,
     text: 'Waited for CryoZeta',
     runningText: 'Waiting for CryoZeta',
-    hint: 'CryoZeta jobs take one to several hours. The agent checks the job every 30 minutes.',
+    hint: 'CryoZeta jobs take one to several hours. The agent checks the job every 30 minutes, or every 5 minutes when it runs on this computer.',
     target: (a) => a.job_id,
   },
   download_cryozeta_result: {

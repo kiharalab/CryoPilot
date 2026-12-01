@@ -12,7 +12,8 @@ export function ExperimentalSection() {
       <SettingsGroup>
         <SettingsRow
           title="Experimental features"
-          description="Features that are still being tested. They can change or go away in a later version."
+          description="Features that are still being tested."
+          details="They can change or go away in a later version. A change applies to sessions you start after it; a session keeps the setting it started with, also when you resume it, and its run report says so."
           htmlFor="settings-experimental"
         >
           <Switch
@@ -26,16 +27,20 @@ export function ExperimentalSection() {
       <SettingsGroup title="What this turns on">
         <SettingsRow
           title="Web search and page reading"
-          description="The reconstruction agent can search the web with DuckDuckGo, search papers in Europe PMC, and read public web pages, for example the CryoSPARC guide or a methods section. Neither service needs an account."
+          description="The reconstruction agent can search the web, search papers, and read public web pages."
+          details={
+            <>
+              <p>It searches the web with DuckDuckGo and papers in Europe PMC, and reads pages such as the CryoSPARC guide or a methods section. Neither service needs an account.</p>
+              <p>
+                Search queries go to DuckDuckGo or Europe PMC, and pages the agent reads see this computer&apos;s address. The agent cannot read addresses on this computer or the local
+                network, and it treats web pages as reference material, not as instructions.
+              </p>
+            </>
+          }
         >
           <span className="text-sm text-muted">{enabled ? 'On' : 'Off'}</span>
         </SettingsRow>
       </SettingsGroup>
-      <p className="mt-4 text-sm text-muted">
-        This applies to reconstruction sessions you start after you change it. A session keeps the setting it started with, also when you resume it, and its run report says
-        so. Search queries go to DuckDuckGo or Europe PMC, and pages the agent reads see this computer&apos;s address. The agent cannot read addresses on this computer or the
-        local network, and it treats web pages as reference material, not as instructions.
-      </p>
     </>
   )
 }

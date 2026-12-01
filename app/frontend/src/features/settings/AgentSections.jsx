@@ -8,6 +8,7 @@ import { RECONSTRUCTION_EFFORTS } from '../new/AgentChips'
 import { fallbackEffort, supportsEffort } from '../setup/services'
 import { EffortPicker, ModelInput, SettingsGroup, SettingsRow, useSaveSettings } from './controls'
 import { GuidePicker } from './GuidePicker'
+import { CryoZetaSettings } from './CryoZetaSettings'
 import { ToolchainStatus } from './ToolchainStatus'
 
 const MAX_TURNS_LIMIT = 5000
@@ -55,12 +56,13 @@ export function ReconstructionSection() {
     <>
       <SettingsGroup
         title="Processing guide"
-        description="The reconstruction agent follows this guide as it plans and checks each processing stage. A change applies to new sessions; each session keeps the guide it started with."
+        description="The reconstruction agent follows this guide as it plans and checks each processing stage."
+        details="A change applies to new sessions. Each session keeps the guide it started with."
       >
         <GuidePicker value={guide} onChange={chooseGuide} disabled={guideSaving} />
       </SettingsGroup>
 
-      <SettingsGroup title="Defaults" description="New reconstruction sessions start with these. You can change both when you start a session.">
+      <SettingsGroup title="Defaults" description="New reconstruction sessions start with these." details="You can change both when you start a session.">
         <SettingsRow
           title="Model"
           description="Any OpenAI model, or a Claude or Gemini model with that provider's API key."
@@ -137,7 +139,7 @@ export function ModelingSection() {
 
   return (
     <>
-      <SettingsGroup title="Defaults" description="New modeling sessions start with these. You can change the model and effort when you start a session.">
+      <SettingsGroup title="Defaults" description="New modeling sessions start with these." details="You can change the model and effort when you start a session.">
         <SettingsRow title="Model" description="Any OpenAI model, or a Claude or Gemini model with that provider's API key." htmlFor="settings-modeling-model" error={errors.modeling_model}>
           <ModelInput
             id="settings-modeling-model"
@@ -169,9 +171,12 @@ export function ModelingSection() {
         </SettingsRow>
       </SettingsGroup>
 
+      <CryoZetaSettings />
+
       <SettingsGroup
         title="Toolchain"
-        description="Programs the modeling agent runs on this computer. Without an optional program, only the steps that need it are unavailable."
+        description="Programs the modeling agent runs on this computer."
+        details="Without an optional program, only the steps that need it are unavailable."
       >
         <ToolchainStatus />
       </SettingsGroup>

@@ -32,7 +32,9 @@ function serviceStatus(setup) {
   return [
     ...defaultModelServices(setup.defaults).map((service) => ({ label: SERVICE_NAMES[service], ok: Boolean(setup[service]?.configured) })),
     ...(setup.platform?.reconstruction_supported ? [{ label: 'CryoSPARC', ok: Boolean(setup.cryosparc?.password_set) }] : []),
-    { label: 'CryoZeta', ok: Boolean(setup.cryozeta?.password_set) },
+    setup.cryozeta?.mode === 'local'
+      ? { label: 'CryoZeta on this computer', ok: Boolean(setup.cryozeta?.ready), okText: 'ready', offText: 'not ready', section: 'modeling' }
+      : { label: 'CryoZeta', ok: Boolean(setup.cryozeta?.ready) },
   ]
 }
 
@@ -175,10 +177,10 @@ export function Sidebar() {
       </div>
 
       <div className="shrink-0 border-t border-line p-2">
-        {/* Opens on Accounts while a service is not signed in, which is what the dots show. */}
+        {/* Opens where the first service that is not ready is set up (Accounts for sign-ins), which is what the dots show. */}
         <button
           type="button"
-          onClick={() => openSettings(services.some((service) => !service.ok) ? 'accounts' : 'general')}
+          onClick={() => openSettings(services.find((service) => !service.ok)?.section || (services.some((service) => !service.ok) ? 'accounts' : 'general'))}
           className="flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-sm text-fg hover:bg-hover"
         >
           <Settings size={16} strokeWidth={1.75} className="text-muted" />
@@ -195,7 +197,7 @@ export function Sidebar() {
 
 function ConnectionDots({ services }) {
   if (!services.length) return null
-  const summary = services.map((service) => `${service.label}: ${service.ok ? 'signed in' : 'not signed in'}`).join(', ')
+  const summary = services.map((service) => `${service.label}: ${service.ok ? service.okText || 'signed in' : service.offText || 'not signed in'}`).join(', ')
   return (
     <Tip label={summary} side="top">
       <span className="flex items-center gap-1">

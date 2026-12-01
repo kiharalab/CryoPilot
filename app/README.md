@@ -81,6 +81,19 @@ passwords, a sign-in screen asks for them again. `OPENAI_API_KEY`, `ANTHROPIC_AP
 `CRYOZETA_PASSWORD` in the server environment are used as defaults. An agent process reads the
 credentials when it starts, so stop and resume a running session after you change them.
 
+### CryoZeta on this computer
+
+CryoZeta jobs go to the Kihara Lab EM server unless **Run CryoZeta on this computer** is on in
+**Settings > Modeling**. Then new jobs run on a CryoZeta installation on this computer, and the
+EM server sign-in is not needed. The settings are the CryoZeta folder (a checkout after `pixi run
+setup`), the GPUs CryoZeta may use, and the ColabFold MMseqs2 server that builds the MSAs (the
+public `https://api.colabfold.com` by default). **Check** looks for the scripts, the weights, a pixi
+environment, and pixi, and lists the GPUs from `nvidia-smi`; it runs nothing on a GPU. The settings
+reach the modeling agent as `CRYOZETA_MODE`, `CRYOZETA_LOCAL_PATH`, `CRYOZETA_LOCAL_GPUS`, and
+`CRYOZETA_MSA_SERVER`. A job already submitted finishes where it started, whatever the setting is
+later. Job folders are in `cryozeta_jobs/` of the modeling workspace root, and the run report names
+a local installation in its software list and Methods paragraph.
+
 ### Processing guides
 
 The reconstruction agent follows one of two processing guides in `reconstruction_agent/guides/`: the general guide

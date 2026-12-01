@@ -8,7 +8,9 @@ as plain text, so write them for the people who use CryoPilot, without Markdown.
 - CryoPilot has a new logo: the Purdue P drawn in the cells of a hexagonal cryo-EM grid.
 - The logo beside the CryoPilot name comes alive while an agent works. It thinks while the model works, watches while a step or a CryoSPARC job runs, and smiles when the run finishes.
 - The light and dark themes now use Purdue's black and gold.
+- Settings and the first setup are easier to read: longer explanations now open from the info icon beside each title.
 - New: both agents can run on Google's Gemini 4 models. Add a Gemini API key in the first setup or in Settings, under Accounts, then choose a Gemini model when you start a session.
+- New: CryoZeta can run on your own computer instead of the Kihara Lab EM server. Turn on "Run CryoZeta on this computer" in Settings > Modeling, then choose the CryoZeta folder and the GPUs it may use. The alignments it needs come from a ColabFold server, and the agent works the same way in both places.
 
 ## 0.3.8 - 2026-11-19
 

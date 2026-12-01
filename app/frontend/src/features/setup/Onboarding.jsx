@@ -7,7 +7,7 @@ import { Check, CircleCheck, Info } from 'lucide-react'
 import { api } from '../../lib/api'
 import { cx } from '../../lib/cx'
 import { useApp } from '../../store/app'
-import { Button, InlineError, Segmented, Switch } from '../../components/ui'
+import { Button, Details, InlineError, Segmented, Switch } from '../../components/ui'
 import { BrandMark } from '../../layout/Brand'
 import { GuidePicker } from '../settings/GuidePicker'
 import { ToolchainStatus } from '../settings/ToolchainStatus'
@@ -101,7 +101,8 @@ export function Onboarding({ onDone }) {
         <CredentialStep
           {...credentialProps('cryozeta')}
           title="Sign in to CryoZeta"
-          description="The modeling agent submits jobs to CryoZeta, the Kihara Lab EM server, when it builds a model from a sequence. Skip this if you start from existing models."
+          description="The modeling agent submits jobs to CryoZeta, the Kihara Lab EM server, when it builds a model from a sequence."
+          details="Skip this if you start from existing models, or if you will run CryoZeta on this computer (set that up later in Settings > Modeling)."
           canSkip
           footnote={
             <>
@@ -173,17 +174,20 @@ function Stepper({ current, reached, outcomes, onSelect }) {
 // ------------------------------------------------------------------ API key
 const KEY_PROVIDERS = {
   openai: {
-    description: 'Both agents will run on OpenAI models. They use GPT-5.5 by default, and any OpenAI model works.',
+    description: 'Both agents will run on OpenAI models.',
+    details: 'They use GPT-5.5 by default, and any OpenAI model works. You can add another provider\'s key later in Settings.',
     keysUrl: 'https://platform.openai.com/api-keys',
     keysLabel: 'platform.openai.com/api-keys',
   },
   anthropic: {
-    description: 'Both agents will run on Claude models. They use Claude Sonnet 5.5 by default, and any Claude model works.',
+    description: 'Both agents will run on Claude models.',
+    details: 'They use Claude Sonnet 5.5 by default, and any Claude model works. You can add another provider\'s key later in Settings.',
     keysUrl: 'https://platform.claude.com/settings/keys',
     keysLabel: 'platform.claude.com/settings/keys',
   },
   gemini: {
-    description: 'Both agents will run on Gemini models. They use Gemini 4 Neon by default, and any Gemini 4 model works.',
+    description: 'Both agents will run on Gemini models.',
+    details: 'They use Gemini 4 Neon by default, and any Gemini 4 model works. You can add another provider\'s key later in Settings.',
     keysUrl: 'https://aistudio.google.com/apikey',
     keysLabel: 'aistudio.google.com/apikey',
   },
@@ -209,6 +213,7 @@ function ApiKeyStep({ credentialProps }) {
       {...credentialProps(service)}
       title="Choose an API key"
       description={provider.description}
+      details={provider.details}
       settings={Object.keys(changes).length ? { defaults: changes } : null}
       chooser={
         <Segmented
@@ -224,7 +229,7 @@ function ApiKeyStep({ credentialProps }) {
           <a href={provider.keysUrl} target="_blank" rel="noreferrer noopener" className="text-accent-text hover:underline">
             {provider.keysLabel}
           </a>
-          . You can add another provider's key later in Settings.
+          .
         </>
       }
     />
@@ -237,7 +242,7 @@ function ApiKeyStep({ credentialProps }) {
  * `settings` if given, and tests the connection; a failed test can be retried
  * or, once something is saved, passed with "Continue anyway".
  */
-function CredentialStep({ service, title, description, chooser, settings, notice, footnote, canSkip = false, result, onResult, onBack, onDone, onSkip }) {
+function CredentialStep({ service, title, description, details, chooser, settings, notice, footnote, canSkip = false, result, onResult, onBack, onDone, onSkip }) {
   const setup = useApp((state) => state.setup)
   const setSetup = useApp((state) => state.setSetup)
   const [values, setValues] = useState(() => initialValues(service, setup))
@@ -285,6 +290,7 @@ function CredentialStep({ service, title, description, chooser, settings, notice
       <StepLayout
         title={title}
         description={description}
+        details={details}
         footer={
           <StepFooter
             onBack={onBack}
@@ -359,7 +365,8 @@ function GuideStep({ onBack, onDone }) {
   return (
     <StepLayout
       title="Choose a processing guide"
-      description="The reconstruction agent follows this guide as it plans and checks each processing stage. You can switch guides in Settings, or for one session when you start it."
+      description="The reconstruction agent follows this guide as it plans and checks each processing stage."
+      details="You can switch guides in Settings, or for one session when you start it."
       footer={<StepFooter onBack={onBack} onPrimary={onDone} busy={saving} />}
     >
       <GuidePicker value={guide} onChange={choose} disabled={saving} />
@@ -402,17 +409,18 @@ function ReadyStep({ onBack, onDone }) {
   return (
     <StepLayout
       title="Ready to start"
-      description="The modeling agent runs these programs on this computer. Without an optional program, only the steps that need it are unavailable."
+      description="The modeling agent runs these programs on this computer."
+      details="Without an optional program, only the steps that need it are unavailable."
       footer={<StepFooter onBack={onBack} onPrimary={finish} busy={finishing} primaryLabel="Open CryoPilot" />}
     >
       <ToolchainStatus />
       <label htmlFor="onboarding-remember" className="mt-5 flex cursor-pointer items-start gap-4 rounded-xl border border-line px-4 py-3.5">
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-medium text-fg">Remember passwords on this computer</span>
-          <span className="mt-0.5 block text-sm text-muted">
-            Keeps them in ~/.cryopilot/app/credentials.json, readable only by your user account. When this is off, you sign in again each time
-            CryoPilot starts.
+          <span className="flex items-center gap-1.5 text-sm font-medium text-fg">
+            Remember passwords on this computer
+            <Details>They are saved in ~/.cryopilot/app/credentials.json. When this is off, you sign in again each time CryoPilot starts.</Details>
           </span>
+          <span className="mt-0.5 block text-sm text-muted">Keeps them on this computer, readable only by your user account.</span>
         </span>
         <Switch id="onboarding-remember" checked={remember} disabled={savingRemember} onCheckedChange={changeRemember} />
       </label>

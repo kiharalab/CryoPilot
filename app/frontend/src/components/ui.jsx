@@ -6,7 +6,7 @@ import * as MenuPrimitive from '@radix-ui/react-dropdown-menu'
 import * as PopoverPrimitive from '@radix-ui/react-popover'
 import * as SwitchPrimitive from '@radix-ui/react-switch'
 import * as TooltipPrimitive from '@radix-ui/react-tooltip'
-import { Check, LoaderCircle, X } from 'lucide-react'
+import { Check, Info, LoaderCircle, X } from 'lucide-react'
 import { cx } from '../lib/cx'
 import { useApp } from '../store/app'
 
@@ -239,6 +239,41 @@ export function Tip({ label, side = 'bottom', children, shortcut }) {
         >
           {label}
           {shortcut ? <span className="text-faint">{shortcut}</span> : null}
+        </TooltipPrimitive.Content>
+      </TooltipPrimitive.Portal>
+    </TooltipPrimitive.Root>
+  )
+}
+
+/**
+ * A small (i) beside a title that shows extra detail on hover or keyboard focus,
+ * so the page itself keeps only what a person needs to act. `children` is the detail.
+ */
+export function Details({ children, label = 'More details', side = 'top', className }) {
+  if (!children) return null
+  return (
+    <TooltipPrimitive.Root delayDuration={100}>
+      <TooltipPrimitive.Trigger asChild>
+        <button
+          type="button"
+          aria-label={label}
+          onClick={(event) => event.preventDefault()}
+          className={cx(
+            'inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full align-[-3px] text-faint transition-colors hover:text-fg focus-visible:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+            className,
+          )}
+        >
+          <Info size={14} strokeWidth={1.75} />
+        </button>
+      </TooltipPrimitive.Trigger>
+      <TooltipPrimitive.Portal>
+        <TooltipPrimitive.Content
+          side={side}
+          sideOffset={6}
+          collisionPadding={12}
+          className="z-[80] max-w-xs space-y-1.5 rounded-lg border border-line bg-elevated px-3 py-2 text-xs font-normal leading-relaxed text-fg shadow-popover"
+        >
+          {children}
         </TooltipPrimitive.Content>
       </TooltipPrimitive.Portal>
     </TooltipPrimitive.Root>
