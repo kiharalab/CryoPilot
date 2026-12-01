@@ -547,10 +547,11 @@ CRYOZETA_TOOLS = {"submit_cryozeta", "download_cryozeta_result", "check_cryozeta
 
 
 def _cryozeta_ran_locally(runs: list[dict[str, Any]]) -> bool:
-    """Whether the run's CryoZeta jobs ran on this computer (job IDs "local-...")."""
+    """Whether the run's CryoZeta jobs ran on the lab's own installation: on this
+    computer ("local-...") or on another one over SSH ("remote-...")."""
 
     return any(
-        str((run["output"] or {}).get("job_id") or "").startswith("local-")
+        str((run["output"] or {}).get("job_id") or "").startswith(("local-", "remote-"))
         for run in runs
         if run["name"] in CRYOZETA_TOOLS and isinstance(run["output"], dict)
     )
@@ -583,7 +584,12 @@ def _software_versions(runs: list[dict[str, Any]]) -> list[list[str]]:
             if path_of(name):
                 rows.append([label, path_of(name)])
     if used & CRYOZETA_TOOLS:
-        rows.append(["CryoZeta", "local installation, MSAs from a ColabFold server" if _cryozeta_ran_locally(runs) else "web server"])
+        hosts = sorted({str((run["output"] or {}).get("host")) for run in runs
+                        if run["name"] in CRYOZETA_TOOLS and isinstance(run["output"], dict)
+                        and str((run["output"] or {}).get("job_id") or "").startswith("remote-")
+                        and (run["output"] or {}).get("host")})
+        where = f"local installation on {', '.join(hosts)} over SSH" if hosts else "local installation"
+        rows.append(["CryoZeta", f"{where}, MSAs from a ColabFold server" if _cryozeta_ran_locally(runs) else "web server"])
     return rows
 
 

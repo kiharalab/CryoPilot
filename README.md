@@ -70,7 +70,7 @@ CryoPilot has been tested on:
 
 - An API key from **OpenAI** (`OPENAI_API_KEY`), **Anthropic** (`ANTHROPIC_API_KEY`), or **Google** (`GEMINI_API_KEY`, for Gemini 4 models). On OpenAI, both agents use GPT-5.5 by default, at the `xhigh` reasoning setting for the reconstruction agent and `high` for the modeling agent, as in the paper. On Anthropic, the web application starts both agents on `claude-sonnet-5-5`, and on Google on `gemini-4-neon`. You can choose any other model from these providers (see [Instructions for use](#instructions-for-use)).
 - A **CryoSPARC v5.0.x** instance and user account, for the reconstruction agent.
-- A **CryoZeta** account on the Kihara Lab EM server (<https://em.kiharalab.org>), for model building by the modeling agent. Alternatively, a [CryoZeta](https://github.com/kiharalab/CryoZeta) installation on the same computer with an NVIDIA GPU of 32 GB or more; turn it on in **Settings > Modeling**. Its MSAs come from a ColabFold MMseqs2 server.
+- A **CryoZeta** account on the Kihara Lab EM server (<https://em.kiharalab.org>), for model building by the modeling agent. Alternatively, a [CryoZeta](https://github.com/kiharalab/CryoZeta) installation with an NVIDIA GPU of 32 GB or more, on the same computer or on another one that CryoPilot reaches over SSH with a key; choose it in **Settings > Modeling**, where **Setup guide** walks through installing CryoZeta and setting up the SSH key. Its MSAs come from a ColabFold MMseqs2 server.
 
 ### Python dependencies
 

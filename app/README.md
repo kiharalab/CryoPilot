@@ -81,18 +81,36 @@ passwords, a sign-in screen asks for them again. `OPENAI_API_KEY`, `ANTHROPIC_AP
 `CRYOZETA_PASSWORD` in the server environment are used as defaults. An agent process reads the
 credentials when it starts, so stop and resume a running session after you change them.
 
-### CryoZeta on this computer
+### CryoZeta on this computer or over SSH
 
-CryoZeta jobs go to the Kihara Lab EM server unless **Run CryoZeta on this computer** is on in
-**Settings > Modeling**. Then new jobs run on a CryoZeta installation on this computer, and the
-EM server sign-in is not needed. The settings are the CryoZeta folder (a checkout after `pixi run
-setup`), the GPUs CryoZeta may use, and the ColabFold MMseqs2 server that builds the MSAs (the
-public `https://api.colabfold.com` by default). **Check** looks for the scripts, the weights, a pixi
-environment, and pixi, and lists the GPUs from `nvidia-smi`; it runs nothing on a GPU. The settings
-reach the modeling agent as `CRYOZETA_MODE`, `CRYOZETA_LOCAL_PATH`, `CRYOZETA_LOCAL_GPUS`, and
-`CRYOZETA_MSA_SERVER`. A job already submitted finishes where it started, whatever the setting is
-later. Job folders are in `cryozeta_jobs/` of the modeling workspace root, and the run report names
-a local installation in its software list and Methods paragraph.
+CryoZeta jobs go to the Kihara Lab EM server unless **Run CryoZeta on** in **Settings > Modeling**
+is set to **This computer** or **Over SSH**. Then new jobs run on a CryoZeta installation of your
+own, and the EM server sign-in is not needed. Both choices have the CryoZeta folder (a checkout
+after `pixi run setup`), the GPUs CryoZeta may use, and the ColabFold MMseqs2 server that builds
+the MSAs (the public `https://api.colabfold.com` by default). **Check** looks for the scripts, the
+weights, a pixi environment, and pixi, and lists the GPUs from `nvidia-smi`; it runs nothing on a
+GPU. A job already submitted finishes where it started, whatever the setting is later. Job folders
+are in `cryozeta_jobs/` of the modeling workspace root, and the run report names a local
+installation in its software list and Methods paragraph. **Setup guide** in the same section walks
+through both: checking the GPU, installing pixi and CryoZeta, and, for another computer, making an
+SSH key, copying it there, and testing the connection.
+
+**Over SSH** runs the jobs on another computer: any computer that this one reaches with `ssh` and a
+key, and that has CryoZeta, an NVIDIA GPU, Python 3.9 or newer, and access to the MSA server. The other settings are the SSH
+host (a name from `~/.ssh/config`, `user@host`, or `ssh://user@host:port`), a work folder there
+(default `~/.cryopilot/cryozeta_remote`), the Python command there (default `python3`), and an
+optional setup command that runs there before each command, in the shell that ssh starts (for
+example `source ~/cryozeta-env.sh`; that shell often does not read login files). CryoPilot runs `ssh` with `BatchMode=yes`, so it never asks for an SSH
+password or accepts an unknown host key: `ssh <host>` must already work without a prompt. Nothing
+is installed there; CryoPilot sends its job runner over the same connection. **Check** connects,
+checks Python, the folder, and the MSA server from there, and keeps the result, so the settings know the computer is
+ready without connecting each time. The MSA search runs on that computer, and only the candidate
+models and the logs come back.
+
+The settings reach the modeling agent as `CRYOZETA_MODE` (`server`, `local`, or `remote`),
+`CRYOZETA_LOCAL_PATH`, `CRYOZETA_LOCAL_GPUS`, `CRYOZETA_MSA_SERVER`, `CRYOZETA_REMOTE_HOST`,
+`CRYOZETA_REMOTE_PATH`, `CRYOZETA_REMOTE_GPUS`, `CRYOZETA_REMOTE_WORKDIR`, `CRYOZETA_REMOTE_PYTHON`,
+and `CRYOZETA_REMOTE_SETUP`.
 
 ### Processing guides
 

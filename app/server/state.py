@@ -157,17 +157,31 @@ def cryosparc_credentials(required: bool = True) -> tuple[str, str, str] | None:
 
 
 def cryozeta_settings() -> dict[str, Any]:
-    """Where CryoZeta runs: the EM server (the default, with its sign-in) or a
-    CryoZeta installation on this computer, with the GPUs it may use and the
-    ColabFold server it gets MSAs from. "ready" says whether modeling can submit."""
+    """Where CryoZeta runs: the EM server (the default, with its sign-in), a
+    CryoZeta installation on this computer, or one on another computer over SSH,
+    with the GPUs it may use and the ColabFold server it gets MSAs from. "ready"
+    says whether modeling can submit. The SSH computer is not contacted here: its
+    readiness is the last Check of the same host, folder and Python."""
 
     saved = store.get_setting("cryozeta", {}) or {}
     base_url = saved.get("base_url") or os.environ.get("CRYOZETA_BASE_URL") or cryozeta_bridge.DEFAULT_BASE_URL
     username = saved.get("username") or os.environ.get("CRYOZETA_USERNAME") or ""
     password_set = credentials.is_set("cryozeta_password")
-    mode = "local" if saved.get("mode") == "local" else "server"
+    mode = saved.get("mode") if saved.get("mode") in ("local", "remote") else "server"
     local_path = saved.get("local_path") or ""
     local = cryozeta_bridge.check_installation(local_path) if mode == "local" or local_path else None
+    remote_host = saved.get("remote_host") or ""
+    remote_path = saved.get("remote_path") or ""
+    remote_python = saved.get("remote_python") or cryozeta_bridge.DEFAULT_PYTHON
+    remote_setup = saved.get("remote_setup") or ""
+    remote_check = saved.get("remote_check")
+    if remote_check and remote_check.get("for") != [remote_host, remote_path, remote_python, remote_setup]:
+        remote_check = None
+    ready = {
+        "local": bool(local and local["ok"]),
+        "remote": bool(remote_check and remote_check.get("ok")),
+        "server": bool(username and password_set),
+    }[mode]
     return {
         "base_url": base_url,
         "username": username,
@@ -178,7 +192,14 @@ def cryozeta_settings() -> dict[str, Any]:
         "local_gpus": list(saved.get("local_gpus") or []),
         "msa_server": saved.get("msa_server") or cryozeta_bridge.DEFAULT_MSA_SERVER,
         "local": local,
-        "ready": bool(local and local["ok"]) if mode == "local" else bool(username and password_set),
+        "remote_host": remote_host,
+        "remote_path": remote_path,
+        "remote_gpus": list(saved.get("remote_gpus") or []),
+        "remote_workdir": saved.get("remote_workdir") or cryozeta_bridge.DEFAULT_WORKDIR,
+        "remote_python": remote_python,
+        "remote_setup": remote_setup,
+        "remote": remote_check,
+        "ready": ready,
     }
 
 
@@ -212,12 +233,18 @@ def driver_env(agent: str, *, guide: str | None = None, web_tools: bool = False)
                 "CRYOZETA_BASE_URL": cryozeta["base_url"],
                 "CRYOZETA_USERNAME": cryozeta["username"],
                 "CRYOZETA_PASSWORD": credentials.get("cryozeta_password"),
-                # New jobs follow the mode; jobs already submitted locally are
-                # found by their "local-" IDs whatever the mode is now.
+                # New jobs follow the mode; jobs already submitted are found by
+                # their "local-" or "remote-" IDs whatever the mode is now.
                 "CRYOZETA_MODE": cryozeta["mode"],
                 "CRYOZETA_LOCAL_PATH": cryozeta["local_path"],
                 "CRYOZETA_LOCAL_GPUS": ",".join(str(gpu) for gpu in cryozeta["local_gpus"]),
                 "CRYOZETA_MSA_SERVER": cryozeta["msa_server"],
+                "CRYOZETA_REMOTE_HOST": cryozeta["remote_host"],
+                "CRYOZETA_REMOTE_PATH": cryozeta["remote_path"],
+                "CRYOZETA_REMOTE_GPUS": ",".join(str(gpu) for gpu in cryozeta["remote_gpus"]),
+                "CRYOZETA_REMOTE_WORKDIR": cryozeta["remote_workdir"],
+                "CRYOZETA_REMOTE_PYTHON": cryozeta["remote_python"],
+                "CRYOZETA_REMOTE_SETUP": cryozeta["remote_setup"],
                 "CRYOPILOT_VERSION": VERSION,
             }
         )

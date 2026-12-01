@@ -116,6 +116,25 @@ A lock file per GPU and computer keeps two jobs off one GPU, and the CryoZeta
 check refuses a pixi older than 0.84.2 and pixi environments built for another
 kind of computer. A local job keeps running when the session stops;
 `job.json`, `runner.log`, and `cryozeta.log` in its folder show its state.
+The GPU locks are in `~/.cryopilot/cryozeta_gpu_locks` (`CRYOZETA_GPU_LOCKS`),
+so every session on a computer, and every job sent to it over SSH, waits for the
+same GPUs.
+
+With `CRYOZETA_MODE=remote`, the tools run CryoZeta on another computer over
+SSH instead (`cryozeta_remote.py`). Any computer works that this one reaches
+with `ssh` and a key, and that has CryoZeta, an NVIDIA GPU, and Python 3.9 or
+newer; nothing is installed there. `cryozeta_local.py` needs only Python's
+standard library, so it is the runner on the other computer too: each call
+sends it over the SSH connection. A submission sends the job (its settings and
+the map) as one tar stream into the work folder there, and starts the runner in
+the background, which does what a local job does. Status checks run the runner
+there to read the job's state. When the job is done, only the candidates and
+the logs come back, and they are merged here. Job IDs start with `remote-`, and
+the record in `cryozeta_jobs/remote-.../remote.json` keeps the host, the work
+folder, the Python command and the setup command, so a job keeps going to the
+computer it started on. `ssh` runs with `BatchMode=yes`: no password prompts,
+no unknown host keys accepted. A host that does not answer gives the status
+`Unreachable`, not a failure, and the next check tries again.
 
 The terminal streams observable agent activity while the run is in progress:
 
@@ -192,6 +211,18 @@ export CRYOZETA_MSA_SERVER=https://api.colabfold.com   # optional
 A job waits for a GPU with about 30 GB free (`CRYOZETA_LOCAL_MIN_FREE_MB`).
 The protein sequences go to the MSA server.
 
+To run it on another computer over SSH, with CryoZeta set up there:
+
+```bash
+export CRYOZETA_MODE=remote
+export CRYOZETA_REMOTE_HOST=me@gpu-server     # anything ssh accepts; key login only
+export CRYOZETA_REMOTE_PATH=~/CryoZeta         # the checkout on that computer
+export CRYOZETA_REMOTE_GPUS=0                  # optional; empty means any GPU there
+export CRYOZETA_REMOTE_WORKDIR=~/.cryopilot/cryozeta_remote   # optional
+export CRYOZETA_REMOTE_PYTHON=python3          # optional; Python 3.9+ there
+export CRYOZETA_REMOTE_SETUP='source ~/cryozeta-env.sh'   # optional; runs there first
+```
+
 ## Run
 
 ```bash
@@ -254,6 +285,7 @@ modeling_agent/
   tools.py                local agent tools
   cryozeta_client.py      EM-server authentication and job API client
   cryozeta_local.py       CryoZeta on this computer: MSAs, GPU choice, runner
+  cryozeta_remote.py      CryoZeta on another computer over SSH
   daq/daq_compute.py      standalone DAQ bridge
   map_utils.py           MRC coordinates, 1 Å resampling, and map-only reflection
   pdb_homologs.py         experimental PDB search and reference extraction

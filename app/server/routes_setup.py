@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import datetime, timezone
 from typing import Any
 
@@ -236,16 +237,32 @@ async def put_settings(request: Request) -> dict[str, Any]:
                 value = str(cryozeta[key] or "").strip()
                 changed = changed or value != saved.get(key)
                 saved[key] = value
-        # Local CryoZeta: none of these sign out of the EM server.
+        # Self-hosted CryoZeta: none of these sign out of the EM server.
         if "mode" in cryozeta:
-            if cryozeta["mode"] not in ("server", "local"):
-                raise api_error(400, "CryoZeta runs on the EM server or on this computer.")
+            if cryozeta["mode"] not in ("server", "local", "remote"):
+                raise api_error(400, "CryoZeta runs on the EM server, on this computer, or on another computer over SSH.")
             saved["mode"] = cryozeta["mode"]
         if "local_path" in cryozeta:
             saved["local_path"] = str(cryozeta["local_path"] or "").strip()
         if "local_gpus" in cryozeta:
             try:
                 saved["local_gpus"] = cryozeta_bridge.parse_gpu_list(cryozeta["local_gpus"] or [])
+            except (TypeError, ValueError):
+                raise api_error(400, "Choose GPUs by their numbers, for example 0 and 1.")
+        if "remote_host" in cryozeta:
+            host = str(cryozeta["remote_host"] or "").strip()
+            if host:
+                try:
+                    cryozeta_bridge.validate_host(host)
+                except cryozeta_bridge.CryoZetaError as exc:
+                    raise api_error(400, str(exc))
+            saved["remote_host"] = host
+        for key in ("remote_path", "remote_workdir", "remote_python", "remote_setup"):
+            if key in cryozeta:
+                saved[key] = str(cryozeta[key] or "").strip()
+        if "remote_gpus" in cryozeta:
+            try:
+                saved["remote_gpus"] = cryozeta_bridge.parse_gpu_list(cryozeta["remote_gpus"] or [])
             except (TypeError, ValueError):
                 raise api_error(400, "Choose GPUs by their numbers, for example 0 and 1.")
         if "msa_server" in cryozeta:
@@ -396,6 +413,24 @@ async def check_local_cryozeta(request: Request) -> dict[str, Any]:
     if path is None:
         path = (store.get_setting("cryozeta", {}) or {}).get("local_path") or ""
     return await asyncio.to_thread(cryozeta_bridge.check_local, str(path))
+
+
+@router.post("/api/settings/cryozeta/remote/check")
+async def check_remote_cryozeta() -> dict[str, Any]:
+    """Check the saved SSH computer: the connection, Python, the CryoZeta folder and
+    its GPUs. The result is kept, so the settings know it is ready without SSH."""
+
+    saved = store.get_setting("cryozeta", {}) or {}
+    host = saved.get("remote_host") or ""
+    path = saved.get("remote_path") or ""
+    python = saved.get("remote_python") or cryozeta_bridge.DEFAULT_PYTHON
+    setup = saved.get("remote_setup") or ""
+    result = await asyncio.to_thread(cryozeta_bridge.check_remote, host, path,
+                                     saved.get("remote_workdir") or cryozeta_bridge.DEFAULT_WORKDIR, python, setup)
+    current = store.get_setting("cryozeta", {}) or {}
+    current["remote_check"] = {**result, "for": [host, path, python, setup], "checked_at": int(time.time())}
+    store.set_setting("cryozeta", current)
+    return current["remote_check"]
 
 
 @router.post("/api/settings/cryozeta/test")

@@ -32,8 +32,14 @@ function serviceStatus(setup) {
   return [
     ...defaultModelServices(setup.defaults).map((service) => ({ label: SERVICE_NAMES[service], ok: Boolean(setup[service]?.configured) })),
     ...(setup.platform?.reconstruction_supported ? [{ label: 'CryoSPARC', ok: Boolean(setup.cryosparc?.password_set) }] : []),
-    setup.cryozeta?.mode === 'local'
-      ? { label: 'CryoZeta on this computer', ok: Boolean(setup.cryozeta?.ready), okText: 'ready', offText: 'not ready', section: 'modeling' }
+    setup.cryozeta?.mode === 'local' || setup.cryozeta?.mode === 'remote'
+      ? {
+          label: setup.cryozeta.mode === 'local' ? 'CryoZeta on this computer' : 'CryoZeta over SSH',
+          ok: Boolean(setup.cryozeta?.ready),
+          okText: 'ready',
+          offText: 'not ready',
+          section: 'modeling',
+        }
       : { label: 'CryoZeta', ok: Boolean(setup.cryozeta?.ready) },
   ]
 }

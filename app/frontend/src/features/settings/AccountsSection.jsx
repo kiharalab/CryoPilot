@@ -337,7 +337,7 @@ function BrowserAccessRow() {
 export function AccountsSection() {
   const reconstructionSupported = useApp((state) => Boolean(state.setup?.platform?.reconstruction_supported))
   const system = useApp((state) => state.setup?.platform?.system)
-  const cryozetaLocal = useApp((state) => state.setup?.cryozeta?.mode === 'local')
+  const cryozetaMode = useApp((state) => state.setup?.cryozeta?.mode)
   return (
     <>
       <SettingsGroup>
@@ -355,7 +355,11 @@ export function AccountsSection() {
           />
           <AccountCard
             service="cryozeta"
-            details={cryozetaLocal ? 'CryoZeta runs on this computer (Settings > Modeling), so new jobs do not use this account.' : null}
+            details={
+              cryozetaMode === 'local' || cryozetaMode === 'remote'
+                ? `CryoZeta runs ${cryozetaMode === 'local' ? 'on this computer' : 'on another computer over SSH'} (Settings > Modeling), so new jobs do not use this account.`
+                : null
+            }
           />
         </div>
       </SettingsGroup>

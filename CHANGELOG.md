@@ -3,6 +3,12 @@
 What changed in each CryoPilot release. The website and the app show these notes
 as plain text, so write them for the people who use CryoPilot, without Markdown.
 
+## 0.4.1 - 2026-12-01
+
+- New: CryoZeta can run on another computer over SSH, for example a GPU server or a DGX Spark. In Settings > Modeling, set "Run CryoZeta on" to "Over SSH", then enter the computer and its CryoZeta folder. CryoPilot connects with an SSH key, sends each job there, and brings the models back. Nothing needs to be installed on that computer except CryoZeta and Python.
+- New: Settings > Modeling has a setup guide. It walks you through installing CryoZeta on this computer or on another one, and through setting up the SSH key that another computer needs.
+- CryoZeta jobs on one computer now wait for the same GPUs, whichever session or computer sent them.
+
 ## 0.4.0 - 2026-11-30
 
 - CryoPilot has a new logo: the Purdue P drawn in the cells of a hexagonal cryo-EM grid.

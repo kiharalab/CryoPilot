@@ -95,6 +95,7 @@ export const api = {
   testCryozeta: () => request('/api/settings/cryozeta/test', { method: 'POST' }),
   // Checks a CryoZeta folder (the saved one without a path): {ok, path, problems:[...], environments, pixi, gpus:[{index,name,memory_mb,used_mb}]}
   checkLocalCryozeta: (path) => request('/api/settings/cryozeta/local/check', { method: 'POST', body: path == null ? {} : { path } }),
+  checkRemoteCryozeta: () => request('/api/settings/cryozeta/remote/check', { method: 'POST', body: {} }),
   refreshModelingTools: () => request('/api/settings/modeling-tools/refresh', { method: 'POST' }),
   guides: () => request('/api/guides'), // {guides:[{id,label,title,description,sections,available}], selected, default}
   guide: (id) => request(`/api/guides/${enc(id)}`), // {id,label,path,markdown}

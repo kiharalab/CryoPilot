@@ -139,7 +139,8 @@ export function NewModeling({ initialAttachments }) {
   const keyReady = Boolean(setup?.[keyService]?.configured)
   // Signed in to the EM server, or a working CryoZeta installation on this computer.
   const cryozetaReady = Boolean(setup?.cryozeta?.ready)
-  const cryozetaLocal = setup?.cryozeta?.mode === 'local'
+  const cryozetaMode = setup?.cryozeta?.mode
+  const cryozetaSelfHosted = cryozetaMode === 'local' || cryozetaMode === 'remote'
   const cryosparcSignedIn = Boolean(setup?.cryosparc?.email && setup?.cryosparc?.password_set)
   const tools = setup?.modeling_tools
   const missingTools = tools ? REQUIRED_TOOLS.filter(([key]) => tools[key] && !tools[key].ok).map(([, label]) => label) : []
@@ -249,8 +250,12 @@ export function NewModeling({ initialAttachments }) {
           />
 
           {activeSuggestion?.needsCryozeta && !cryozetaReady ? (
-            <SetupNotice className="mt-3" settingsSection={cryozetaLocal ? 'modeling' : 'accounts'}>
-              {cryozetaLocal ? `CryoZeta on this computer is not ready: ${setup?.cryozeta?.local?.problems?.[0] || 'check it in Settings > Modeling.'}` : setupMessage('cryozeta')}
+            <SetupNotice className="mt-3" settingsSection={cryozetaSelfHosted ? 'modeling' : 'accounts'}>
+              {cryozetaMode === 'local'
+                ? `CryoZeta on this computer is not ready: ${setup?.cryozeta?.local?.problems?.[0] || 'check it in Settings > Modeling.'}`
+                : cryozetaMode === 'remote'
+                  ? `CryoZeta over SSH is not ready: ${setup?.cryozeta?.remote?.problems?.[0] || 'check it in Settings > Modeling.'}`
+                  : setupMessage('cryozeta')}
             </SetupNotice>
           ) : null}
 

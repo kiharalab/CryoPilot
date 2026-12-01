@@ -17,13 +17,24 @@ starts a runner in the background, which:
 The job folder holds ``job.json`` (the state the tools read), ``runner.log`` and
 ``cryozeta.log``. A job keeps running when the session that submitted it stops.
 
+This file is also the runner that ``cryozeta_remote`` copies to another computer
+over SSH, so it needs only Python 3.9+ and its standard library there (gemmi,
+for merging, is used only where CryoPilot runs). The other commands below serve
+that remote client and print one line of JSON, marked with ``CRYOPILOT-JSON``.
+
     python cryozeta_local.py run JOB_FOLDER
+    python cryozeta_local.py start JOB_FOLDER        (run, detached)
+    python cryozeta_local.py check CRYOZETA_FOLDER [MSA_SERVER]
+    python cryozeta_local.py receive JOBS_FOLDER JOB_ID   (a tar of the job on stdin)
+    python cryozeta_local.py status JOBS_FOLDER JOB_ID
+    python cryozeta_local.py pack JOBS_FOLDER JOB_ID      (a tar.gz of the result on stdout)
 """
 
 from __future__ import annotations
 
 import fcntl
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -36,18 +47,28 @@ import subprocess
 import sys
 import tarfile
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from collections.abc import Callable, Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-import requests
-
-from cryozeta_client import CryoZetaError
+try:
+    from cryozeta_client import CryoZetaError
+except ImportError:  # the runner on another computer is copied there on its own
+    class CryoZetaError(RuntimeError):
+        pass
 
 LOCAL_PREFIX = "local-"
+REMOTE_PREFIX = "remote-"
 DEFAULT_MSA_SERVER = "https://api.colabfold.com"
-JOB_ID_PATTERN = re.compile(r"^local-[A-Za-z0-9._-]+$")
+# Jobs on this computer, and jobs that the SSH client started on another one.
+JOB_ID_PATTERN = re.compile(r"^(local|remote)-[A-Za-z0-9._-]+$")
+# Marks the lines and the archive that the remote client reads from the runner's output.
+JSON_MARKER = "CRYOPILOT-JSON "
+ARCHIVE_MARKER = b"CRYOPILOT-ARCHIVE\n"
 # CryoZeta models up to this many residues and nucleotides in one pass; larger
 # assemblies go through its large-complex pipeline, which returns one model.
 LARGE_COMPLEX_RESIDUES = 2800
@@ -74,6 +95,13 @@ MSA_POLL_SECONDS = 20
 
 def is_local_job(job_id: str) -> bool:
     return str(job_id).strip().startswith(LOCAL_PREFIX)
+
+
+def gpu_lock_dir() -> Path:
+    """One lock folder per user on each computer, so every CryoPilot session and
+    every job sent there over SSH waits for the same GPUs."""
+
+    return Path(os.environ.get("CRYOZETA_GPU_LOCKS") or Path.home() / ".cryopilot" / "cryozeta_gpu_locks").expanduser()
 
 
 def _now() -> str:
@@ -367,32 +395,65 @@ def _write_a3m(path: Path, query: str, rows: Iterable[tuple[str, str]]) -> int:
     return count
 
 
+class _Response:
+    def __init__(self, status_code: int, content: bytes) -> None:
+        self.status_code, self.content = status_code, content
+        self.ok = 200 <= status_code < 400
+
+    @property
+    def text(self) -> str:
+        return self.content.decode("utf-8", "replace")
+
+    def json(self) -> Any:
+        return json.loads(self.content)
+
+
+class _Session:
+    """The part of a requests.Session the ColabFold client uses, from the standard
+    library, so the runner needs nothing installed on a computer it is copied to.
+    Network errors are OSErrors (as requests' own are) or HTTPExceptions."""
+
+    def __init__(self) -> None:
+        self.headers: dict[str, str] = {}
+
+    def request(self, method: str, url: str, *, timeout: Any = None, data: dict[str, str] | None = None) -> _Response:
+        body = urllib.parse.urlencode(data).encode() if data is not None else None
+        request = urllib.request.Request(url, data=body, method=method, headers=dict(self.headers))
+        seconds = timeout[-1] if isinstance(timeout, tuple) else timeout
+        try:
+            with urllib.request.urlopen(request, timeout=seconds) as response:
+                return _Response(response.status, response.read())
+        except urllib.error.HTTPError as exc:
+            return _Response(exc.code, exc.read())
+
+
 class ColabFoldClient:
     """The ColabFold MMseqs2 server API (ticket/msa, ticket/pair, result/download)."""
 
-    def __init__(self, base_url: str = DEFAULT_MSA_SERVER, *, session: requests.Session | None = None,
+    def __init__(self, base_url: str = DEFAULT_MSA_SERVER, *, session: Any = None,
                  sleep: Callable[[float], None] = time.sleep, poll_seconds: float = MSA_POLL_SECONDS,
                  log: Callable[[str], None] = lambda message: None) -> None:
         if not re.match(r"^https?://", base_url or ""):
             raise CryoZetaError("The MSA server must be an http:// or https:// address.")
         self.base_url = base_url.rstrip("/")
-        self.session = session or requests.Session()
+        self.session = session or _Session()
         self.session.headers["User-Agent"] = f"CryoPilot/{os.environ.get('CRYOPILOT_VERSION', 'dev')}"
         self.sleep = sleep
         self.poll_seconds = poll_seconds
         self.log = log
 
-    def _request(self, method: str, path: str, **kwargs: Any) -> requests.Response:
+    def _request(self, method: str, path: str, **kwargs: Any) -> Any:
         for attempt in range(6):
             try:
                 return self.session.request(method, f"{self.base_url}/{path}", timeout=(10, 300), **kwargs)
-            except requests.RequestException as exc:
+            # requests' errors are OSErrors too; a cut-off reply is an HTTPException.
+            except (OSError, http.client.HTTPException) as exc:
                 if attempt == 5:
                     raise CryoZetaError(f"Could not reach the MSA server {self.base_url}: {exc}") from exc
                 self.sleep(10 * (attempt + 1))
         raise AssertionError("unreachable")
 
-    def _json(self, response: requests.Response) -> dict[str, Any]:
+    def _json(self, response: Any) -> dict[str, Any]:
         try:
             payload = response.json()
         except ValueError:
@@ -574,7 +635,8 @@ def _tail(path: Path, lines: int = 15) -> str:
 
 def run_job(folder: Path, *, client: ColabFoldClient | None = None,
             gpus: Callable[[], list[dict[str, Any]]] = list_gpus) -> int:
-    """The background runner: MSAs, input JSON, a GPU, CryoZeta, then the merged result."""
+    """The background runner: MSAs, input JSON, a GPU, CryoZeta, then the merged result.
+    A job sent over SSH ("merge": false) leaves the merging to the computer that sent it."""
 
     job = Job(folder)
     state = job.update(status="Running", message="Starting.", pid=os.getpid(),
@@ -596,7 +658,7 @@ def run_job(folder: Path, *, client: ColabFoldClient | None = None,
         payload = input_json(entities, folders, folder / state["map_file"], state["resolution"], state["contour_level"])
         (folder / "input.json").write_text(json.dumps(payload, indent=2))
         step("MSAs ready. Waiting for a GPU.")
-        gpu, handle = acquire_gpu(state["gpus"], Path(state["jobs_dir"]) / "gpu_locks",
+        gpu, handle = acquire_gpu(state["gpus"], gpu_lock_dir(),
                                   min_free_mb=int(state.get("min_free_mb") or DEFAULT_MIN_FREE_MB),
                                   gpus=gpus, on_wait=step)
         residues = sum(len(e["sequence"]) * e["count"] for e in entities)
@@ -623,11 +685,13 @@ def run_job(folder: Path, *, client: ColabFoldClient | None = None,
         if not candidates:
             raise CryoZetaError("CryoZeta finished but wrote no model. Last lines of cryozeta.log:\n"
                                 + _tail(folder / "cryozeta.log"))
-        count = merge_models(candidates, folder / RESULT_NAME, state["job_id"])
+        merge = state.get("merge", True)
+        count = merge_models(candidates, folder / RESULT_NAME, state["job_id"]) if merge else len(candidates)
         message = (f"CryoZeta finished: {count} candidate model{'s' if count > 1 else ''}."
                    if not large else "CryoZeta finished in large-complex mode, which returns one combined model.")
         job.log(message)
-        job.update(status="Completed", message=message, result=str(folder / RESULT_NAME),
+        job.update(status="Completed", message=message, result=str(folder / RESULT_NAME) if merge else "",
+                   candidates=[str(path.relative_to(folder)) for path in candidates],
                    models=count, finished_at=_now())
         return 0
     except Exception as exc:  # the job must always end with a state the tools can read
@@ -641,6 +705,31 @@ def run_job(folder: Path, *, client: ColabFoldClient | None = None,
 
 
 # ------------------------------------------------------------------ client
+def prepare_submission(map_path: Path, resolution: float, protein_fasta: Path | None,
+                       dna_fasta: Path | None, rna_fasta: Path | None) -> tuple[Path, list[dict[str, Any]]]:
+    """The checks every self-hosted submission makes: the resolved map and the entities."""
+
+    map_path = Path(map_path).resolve()
+    if not map_path.is_file():
+        raise CryoZetaError(f"Cryo-EM map file does not exist: {map_path}")
+    if resolution <= 0:
+        raise CryoZetaError("Map resolution must be greater than zero.")
+    if not any((protein_fasta, dna_fasta, rna_fasta)):
+        raise CryoZetaError("Provide at least one protein, DNA, or RNA FASTA file.")
+    for path in (protein_fasta, dna_fasta, rna_fasta):
+        if path is not None and not Path(path).is_file():
+            raise CryoZetaError(f"FASTA file does not exist: {path}")
+    return map_path, collect_entities(protein_fasta, dna_fasta, rna_fasta)
+
+
+def map_file_name(map_path: Path) -> str:
+    return "input_map" + ("".join(map_path.suffixes[-2:]) if map_path.name.endswith(".gz") else map_path.suffix or ".mrc")
+
+
+def new_job_id(prefix: str) -> str:
+    return f"{prefix}{datetime.now().strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
+
+
 class LocalCryoZetaClient:
     """CryoZeta on this computer, with the methods of CryoZetaClient that the tools use."""
 
@@ -676,23 +765,13 @@ class LocalCryoZetaClient:
     def submit_job(self, *, map_path: Path, contour_level: float, resolution: float,
                    protein_fasta: Path | None = None, dna_fasta: Path | None = None,
                    rna_fasta: Path | None = None, job_note: str = "") -> dict[str, Any]:
-        map_path = Path(map_path).resolve()
-        if not map_path.is_file():
-            raise CryoZetaError(f"Cryo-EM map file does not exist: {map_path}")
-        if resolution <= 0:
-            raise CryoZetaError("Map resolution must be greater than zero.")
-        if not any((protein_fasta, dna_fasta, rna_fasta)):
-            raise CryoZetaError("Provide at least one protein, DNA, or RNA FASTA file.")
-        for path in (protein_fasta, dna_fasta, rna_fasta):
-            if path is not None and not Path(path).is_file():
-                raise CryoZetaError(f"FASTA file does not exist: {path}")
-        entities = collect_entities(protein_fasta, dna_fasta, rna_fasta)
+        map_path, entities = prepare_submission(map_path, resolution, protein_fasta, dna_fasta, rna_fasta)
         self.login_from_environment()
 
-        job_id = f"{LOCAL_PREFIX}{datetime.now().strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
+        job_id = new_job_id(LOCAL_PREFIX)
         folder = self.jobs_dir / job_id
         folder.mkdir(parents=True)
-        map_file = "input_map" + ("".join(map_path.suffixes[-2:]) if map_path.name.endswith(".gz") else map_path.suffix or ".mrc")
+        map_file = map_file_name(map_path)
         shutil.copyfile(map_path, folder / map_file)
         Job(folder).update(
             job_id=job_id, status="Queued", message="Waiting for the runner to start.",
@@ -717,7 +796,7 @@ class LocalCryoZetaClient:
     def _job(self, job_id: str) -> Job:
         normalized = str(job_id).strip()
         if not JOB_ID_PATTERN.fullmatch(normalized):
-            raise CryoZetaError("Local CryoZeta job IDs look like local-20261130-153000-ab12cd.")
+            raise CryoZetaError("Self-hosted CryoZeta job IDs look like local-20261130-153000-ab12cd.")
         job = Job(self.jobs_dir / normalized)
         if not job.path.is_file():
             raise CryoZetaError(f"No local CryoZeta job {normalized} in {self.jobs_dir}.")
@@ -736,7 +815,7 @@ class LocalCryoZetaClient:
         return {"ok": True, "job_id": state["job_id"], "status": state.get("status", "Unknown"),
                 "message": state.get("message", ""), "result_ready": ready,
                 "result_url": state.get("result", "") if ready else "", "job_folder": str(job.folder),
-                "gpu": state.get("gpu")}
+                "gpu": state.get("gpu"), "candidates": state.get("candidates", []) if ready else []}
 
     @staticmethod
     def _runner_alive(state: dict[str, Any]) -> bool:
@@ -771,12 +850,116 @@ class LocalCryoZetaClient:
                 "bytes": output_path.stat().st_size}
 
 
+# ------------------------------------------------------------------ commands for the SSH client
+def _say(payload: dict[str, Any]) -> int:
+    print(JSON_MARKER + json.dumps(payload), flush=True)
+    return 0
+
+
+def _job_folder(jobs_dir: str, job_id: str) -> Path:
+    if not JOB_ID_PATTERN.fullmatch(job_id):
+        raise CryoZetaError(f"Not a CryoZeta job ID: {job_id}")
+    return Path(jobs_dir).expanduser().resolve() / job_id
+
+
+def msa_server_problem(base_url: str, timeout: float = 15) -> str | None:
+    """Why this computer cannot reach the MSA server, or None. Any HTTP reply counts:
+    a GPU server behind a firewall is the case this catches."""
+
+    try:
+        with urllib.request.urlopen(urllib.request.Request(base_url, method="GET"), timeout=timeout):
+            return None
+    except urllib.error.HTTPError:
+        return None
+    except (OSError, http.client.HTTPException, ValueError) as exc:
+        reason = getattr(exc, "reason", None) or exc
+        return f"This computer cannot reach the MSA server {base_url} ({reason}), which CryoZeta jobs need."
+
+
+def serve_check(install_dir: str, msa_server: str = "") -> dict[str, Any]:
+    result = {**check_installation(install_dir), "gpus": list_gpus(), "host": socket.gethostname(),
+              "machine": platform.machine(), "python": platform.python_version()}
+    problem = msa_server_problem(msa_server) if msa_server else None
+    if problem:
+        result["problems"] = [*result["problems"], problem]
+        result["ok"] = False
+    return result
+
+
+def serve_receive(jobs_dir: str, job_id: str, stream: Any) -> dict[str, Any]:
+    """Unpack a new job's files (job.json and the map) from a tar stream."""
+
+    folder = _job_folder(jobs_dir, job_id)
+    folder.mkdir(parents=True)
+    with tarfile.open(fileobj=stream, mode="r|") as archive:
+        for member in archive:
+            # Only plain files with plain names: nothing can land outside the job folder.
+            if not member.isfile() or "/" in member.name or member.name in (".", "..") or member.name.startswith("."):
+                raise CryoZetaError(f"Unexpected file in the job archive: {member.name}")
+            source = archive.extractfile(member)
+            with open(folder / member.name, "wb") as target:
+                shutil.copyfileobj(source, target)
+    state = Job(folder).update(jobs_dir=str(folder.parent))
+    return {"ok": True, "folder": str(folder), "job_id": state.get("job_id")}
+
+
+def serve_start(folder: str) -> dict[str, Any]:
+    """Start the runner for a job folder in the background and return at once."""
+
+    path = Path(folder).expanduser().resolve()
+    with open(path / "runner.log", "ab") as log:
+        process = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "run", str(path)],
+                                   cwd=path, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                   start_new_session=True)
+    return {"ok": True, "pid": process.pid, "host": socket.gethostname()}
+
+
+def serve_status(jobs_dir: str, job_id: str) -> dict[str, Any]:
+    folder = _job_folder(jobs_dir, job_id)
+    return LocalCryoZetaClient("", folder.parent).job_status(job_id)
+
+
+def serve_pack(jobs_dir: str, job_id: str, stream: Any) -> None:
+    """Write the finished job's candidates and logs as a tar.gz after ARCHIVE_MARKER."""
+
+    folder = _job_folder(jobs_dir, job_id)
+    state = Job(folder).read()
+    if state.get("status") != "Completed":
+        raise CryoZetaError(f"CryoZeta job {job_id} is not finished ({state.get('status')}).")
+    stream.write(ARCHIVE_MARKER)
+    with tarfile.open(fileobj=stream, mode="w|gz") as archive:
+        for name in ("job.json", "runner.log", "cryozeta.log"):
+            if (folder / name).is_file():
+                archive.add(str(folder / name), arcname=name)
+        for number, relative in enumerate(state.get("candidates") or []):
+            archive.add(str(folder / relative), arcname=f"candidates/{number:02d}_{Path(relative).name}")
+    stream.flush()
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
-    if len(args) != 2 or args[0] != "run":
-        print(__doc__.strip().splitlines()[-1].strip(), file=sys.stderr)
+    commands = {"run": (1,), "start": (1,), "check": (1, 2), "receive": (2,), "status": (2,), "pack": (2,)}
+    if not args or len(args) - 1 not in commands.get(args[0], ()):
+        print(__doc__.split("\n\n")[-1].rstrip(), file=sys.stderr)
         return 2
-    return run_job(Path(args[1]).resolve())
+    command, rest = args[0], args[1:]
+    if command == "run":
+        return run_job(Path(rest[0]).resolve())
+    try:
+        if command == "check":
+            return _say(serve_check(*rest))
+        if command == "receive":
+            return _say(serve_receive(rest[0], rest[1], sys.stdin.buffer))
+        if command == "start":
+            return _say(serve_start(rest[0]))
+        if command == "status":
+            return _say(serve_status(rest[0], rest[1]))
+        serve_pack(rest[0], rest[1], sys.stdout.buffer)
+        return 0
+    except Exception as exc:  # the client shows this message
+        message = str(exc) if isinstance(exc, CryoZetaError) else f"{type(exc).__name__}: {exc}"
+        _say({"ok": False, "error": message})
+        return 1
 
 
 if __name__ == "__main__":

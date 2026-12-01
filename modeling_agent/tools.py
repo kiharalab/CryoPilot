@@ -21,6 +21,7 @@ from PIL import Image
 
 from cryozeta_client import CryoZetaClient, CryoZetaError
 from cryozeta_local import LocalCryoZetaClient, is_local_job
+from cryozeta_remote import RemoteCryoZetaClient, is_remote_job
 from map_utils import flip_map_copy, read_mrc
 import map_views
 import refinement
@@ -36,7 +37,7 @@ DAQ_SCRIPT = CODE_ROOT / "daq" / "daq_compute.py"
 SUPPORT_SCRIPT = CODE_ROOT / "chimerax_support.py"
 MAX_TEXT_OUTPUT = 24_000
 CRYOZETA_POLL_INTERVAL_SECONDS = 30 * 60
-# A local job is on this computer, so checking it more often costs nothing.
+# A self-hosted job (on this computer or one reached over SSH) is cheap to check.
 CRYOZETA_LOCAL_POLL_INTERVAL_SECONDS = 5 * 60
 CRYOZETA_SUCCESS_STATUSES = frozenset(
     {"complete", "completed", "finished", "succeeded", "success"}
@@ -1081,17 +1082,24 @@ def refine_rosetta(model_path: str, map_path: str, resolution: float, output_dir
 _CRYOZETA_SUBMISSIONS = 0
 
 
-def _cryozeta_runs_locally() -> bool:
-    return os.environ.get("CRYOZETA_MODE", "").strip().lower() == "local"
+CryoZetaClients = CryoZetaClient | LocalCryoZetaClient | RemoteCryoZetaClient
 
 
-def _authenticated_cryozeta_client(job_id: str | None = None) -> CryoZetaClient | LocalCryoZetaClient:
-    """The EM server client, or the local one. A new job follows the setting; an
-    existing job goes to where it was submitted, which its ID shows."""
+def _self_hosted(job_id: str) -> bool:
+    """Jobs on this computer ("local-") or on one reached over SSH ("remote-")."""
 
-    local = is_local_job(job_id) if job_id else _cryozeta_runs_locally()
-    if local:
-        client = LocalCryoZetaClient.from_environment()
+    return is_local_job(job_id) or is_remote_job(job_id)
+
+
+def _authenticated_cryozeta_client(job_id: str | None = None) -> CryoZetaClients:
+    """The EM server client, the local one, or the SSH one. A new job follows the
+    setting; an existing job goes to where it was submitted, which its ID shows."""
+
+    mode = os.environ.get("CRYOZETA_MODE", "").strip().lower()
+    if job_id:
+        mode = "local" if is_local_job(job_id) else "remote" if is_remote_job(job_id) else "server"
+    if mode in ("local", "remote"):
+        client = LocalCryoZetaClient.from_environment() if mode == "local" else RemoteCryoZetaClient.from_environment()
         if not job_id:
             client.login_from_environment()
         return client
@@ -1117,14 +1125,16 @@ def submit_cryozeta(
     """Submit a CryoZeta structure-modeling job.
 
     CryoZeta builds the assembly into the density above `contour_level` and returns five
-    candidate models. Settings decide where it runs: the Kihara Lab EM server, or a CryoZeta
-    installation on this computer (job IDs starting with "local-"), which first searches MSAs on
-    a ColabFold server and then waits for a free GPU. A job takes roughly one to several hours
+    candidate models. Settings decide where it runs: the Kihara Lab EM server, a CryoZeta
+    installation on this computer (job IDs starting with "local-"), or one on another computer
+    reached over SSH ("remote-"); the last two first search MSAs on a ColabFold server and then
+    wait for a free GPU. A job takes roughly one to several hours
     either way, so submit when you have chosen the map (hand, version) and contour you believe
     will give the best model, and resubmit only when you expect a better result. Each run may
     submit at most MODELING_MAX_CRYOZETA_JOBS jobs (default 3). Authentication is read from the
     environment; never pass credentials as arguments. Submission is an external side effect: call
-    it only when the user has asked for modeling. A local job keeps running if the session stops.
+    it only when the user has asked for modeling. A self-hosted job keeps running if the session
+    stops.
 
     Args:
         map_path: Workspace path to the .map or .mrc file to model into.
@@ -1178,14 +1188,14 @@ def check_cryozeta_job(job_id: str) -> str:
 
 
 async def _wait_for_cryozeta_success(
-    client: CryoZetaClient | LocalCryoZetaClient,
+    client: CryoZetaClients,
     job_id: str,
     *,
     poll_interval_seconds: float | None = None,
     sleeper=asyncio.sleep,
 ) -> dict:
     if poll_interval_seconds is None:
-        poll_interval_seconds = (CRYOZETA_LOCAL_POLL_INTERVAL_SECONDS if is_local_job(job_id)
+        poll_interval_seconds = (CRYOZETA_LOCAL_POLL_INTERVAL_SECONDS if _self_hosted(job_id)
                                  else CRYOZETA_POLL_INTERVAL_SECONDS)
     interval = float(poll_interval_seconds)
     if interval <= 0:
@@ -1193,7 +1203,7 @@ async def _wait_for_cryozeta_success(
 
     poll_count = 0
     while True:
-        if poll_count and not is_local_job(job_id):
+        if poll_count and not _self_hosted(job_id):
             client.login_from_environment()
         status = client.job_status(job_id)
         poll_count += 1
@@ -1209,7 +1219,7 @@ async def _wait_for_cryozeta_success(
             message = status.get("message") or status.get("status") or "failed"
             raise CryoZetaError(f"CryoZeta job {job_id} failed: {message}")
 
-        detail = f" ({status['message']})" if is_local_job(job_id) and status.get("message") else ""
+        detail = f" ({status['message']})" if _self_hosted(job_id) and status.get("message") else ""
         print(
             f"◆ CryoZeta: job {job_id} is {status.get('status', 'Unknown')}{detail}; "
             f"checking again in {max(1, round(interval / 60))} minutes",
@@ -1222,8 +1232,8 @@ async def _wait_for_cryozeta_success(
 async def wait_for_cryozeta(job_id: str) -> str:
     """Block the agent loop until a CryoZeta job succeeds.
 
-    The job is checked immediately and then every 30 minutes (5 minutes for a local
-    job) with no deadline. Authentication is refreshed between polls. A failed job
+    The job is checked immediately and then every 30 minutes (5 minutes for a job on
+    this computer or one reached over SSH) with no deadline. Authentication is refreshed between polls. A failed job
     stops the wait with an error. Ctrl-C interrupts the wait but does not cancel
     the CryoZeta job.
 

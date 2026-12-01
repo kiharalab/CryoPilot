@@ -83,7 +83,9 @@ echo done
 """
 
 
-class LocalCryoZetaTests(unittest.TestCase):
+class CryoZetaFixture(unittest.TestCase):
+    """A fake CryoZeta installation, a map, a FASTA and fake GPUs."""
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
@@ -108,11 +110,16 @@ class LocalCryoZetaTests(unittest.TestCase):
         self.protein = self.root / "protein.fasta"
         self.protein.write_text(f">A1\n{A}\n>A2\n{A}\n>B1\n{B}*\n")
         self.jobs = self.root / "jobs"
+        locks = patch.dict(os.environ, {"CRYOZETA_GPU_LOCKS": str(self.root / "gpu_locks")})
+        locks.start()
+        self.addCleanup(locks.stop)
 
     def gpus(self):
         return [{"index": 0, "name": "small", "memory_mb": 4000, "used_mb": 100},
                 {"index": 1, "name": "big", "memory_mb": 98000, "used_mb": 2000}]
 
+
+class LocalCryoZetaTests(CryoZetaFixture):
     def client(self, launched):
         return LocalCryoZetaClient(self.install, self.jobs, gpus=[1], msa_server="https://msa.test",
                                    launch=launched.append)
