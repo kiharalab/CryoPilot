@@ -31,7 +31,7 @@
 
 set -eu
 
-LATEST=0.4.1
+LATEST=0.4.2
 DOWNLOADS=https://kiharalab.org/CryoPilot/app
 INSTALL_COUNT=https://cryopilot.vercel.app/api/installs
 

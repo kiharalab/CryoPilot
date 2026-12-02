@@ -29,8 +29,9 @@ GUIDE_DESCRIPTIONS = {
     ),
     "experimental": (
         "The summary that self-evolution will update from completed runs. For now it is the "
-        "general framework written for CryoSPARC v5.0, with v5 job and parameter names and "
-        "starting values the agent checks against the installed job specifications."
+        "general framework written for CryoSPARC v5.1, with junk masking and picking on "
+        "denoised micrographs by default, and v5.1 job and parameter names and starting "
+        "values the agent checks against the installed job specifications."
     ),
 }
 

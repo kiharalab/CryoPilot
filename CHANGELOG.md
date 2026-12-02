@@ -3,6 +3,10 @@
 What changed in each CryoPilot release. The website and the app show these notes
 as plain text, so write them for the people who use CryoPilot, without Markdown.
 
+## 0.4.2 - 2026-12-02
+
+- The experimental processing guide (Settings > Reconstruction, "Self-evolution summary") is updated for CryoSPARC 5.1. It now has the reconstruction agent detect junk on every dataset and mask it out in CTF estimation, denoising, picking and extraction, and pick particles on denoised micrographs by default. It also uses the 5.1 job and parameter names and the defaults that changed in 5.1. The general guide, which is the default, is unchanged.
+
 ## 0.4.1 - 2026-12-01
 
 - New: CryoZeta can run on another computer over SSH, for example a GPU server or a DGX Spark. In Settings > Modeling, set "Run CryoZeta on" to "Over SSH", then enter the computer and its CryoZeta folder. CryoPilot connects with an SSH key, sends each job there, and brings the models back. Nothing needs to be installed on that computer except CryoZeta and Python.
