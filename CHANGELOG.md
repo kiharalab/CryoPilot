@@ -3,6 +3,12 @@
 What changed in each CryoPilot release. The website and the app show these notes
 as plain text, so write them for the people who use CryoPilot, without Markdown.
 
+## 0.5.0 - 2026-12-03
+
+- New: the reconstruction agent can run RELION jobs beside CryoSPARC: Blush refinement, 3D classification without alignment, multi-body refinement, CTF refinement, and Bayesian polishing. The project stays in CryoSPARC. The agent sends particles and maps to RELION, and the results come back to the CryoSPARC project as jobs. "Use RELION" in Settings > Reconstruction is on by default, and a session uses RELION only when it is found on the computer where CryoSPARC runs. The same section has an optional setup command, for example a module load line, and the GPUs that RELION may use.
+- New: the workbench has a Workflow tab. It shows a reconstruction session as one graph of its CryoSPARC jobs, its RELION jobs, and the analysis steps that the agent did in its own code. An arrow shows which job's data went into which job. Click a card to see its details and to highlight everything before and after it. The tab only shows the run: the agent does not see or use it.
+- The model menus offer GPT-6.2 Astra and GPT-6.2 Sol, and the cost estimates use the current list prices.
+
 ## 0.4.2 - 2026-12-02
 
 - The experimental processing guide (Settings > Reconstruction, "Self-evolution summary") is updated for CryoSPARC 5.1. It now has the reconstruction agent detect junk on every dataset and mask it out in CTF estimation, denoising, picking and extraction, and pick particles on denoised micrographs by default. It also uses the 5.1 job and parameter names and the defaults that changed in 5.1. The general guide, which is the default, is unchanged.
