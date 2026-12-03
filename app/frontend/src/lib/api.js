@@ -176,6 +176,12 @@ export const api = {
   cryosparcAssets: (sessionId, jobUid) => request(`/api/sessions/${enc(sessionId)}/cryosparc/jobs/${enc(jobUid)}/assets`),
   cryosparcAssetUrl: (sessionId, jobUid, assetId) =>
     `/api/sessions/${enc(sessionId)}/cryosparc/jobs/${enc(jobUid)}/assets/${enc(assetId)}`,
+  // Workflow graph of a reconstruction session (a modeling session gets 400):
+  //  {project_uid, workspace_uid, cryosparc_url, reason?, sources:{cryosparc, relion, code: {ok, warning}},
+  //  nodes:[{id, system:'cryosparc'|'relion'|'code', label, type, type_title, title, stage, status,
+  //  created_at, started_at, completed_at, resolution_A, maps, is_final_result, outside, origin, details}],
+  //  edges:[{id, source, target, kind:'data'|'reference'|'after', label}]}
+  workflow: (sessionId) => request(`/api/sessions/${enc(sessionId)}/workflow`),
   // Maps from the completed jobs of every reconstruction session in a project, for the modeling
   // composer: {maps:[Volume & {session_id, session_title, project_uid, job_type, job_type_title,
   // job_title, job_status, is_final_result, completed_at, source}], errors:[{session_id,

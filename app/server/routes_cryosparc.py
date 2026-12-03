@@ -12,7 +12,7 @@ from typing import Any
 from fastapi import APIRouter, Query
 from fastapi.responses import FileResponse
 
-from . import cryosparc_bridge, cryosparc_jobs, volumes
+from . import cryosparc_bridge, cryosparc_jobs, volumes, workflow_graph
 from .cryosparc_jobs import CryoSPARCError
 from .state import api_error, cryosparc_credentials, require_project, require_session
 
@@ -55,6 +55,13 @@ def list_cryosparc_jobs(session_id: str) -> dict[str, Any]:
         return cryosparc_jobs.list_jobs(session)
     except CryoSPARCError as exc:
         raise _error(exc)
+
+
+@router.get("/api/sessions/{session_id}/workflow")
+def get_workflow(session_id: str) -> dict[str, Any]:
+    """CryoSPARC jobs, RELION jobs, and the agent's code steps of a session as one graph. Read-only."""
+    session = _reconstruction_session(session_id)
+    return workflow_graph.session_graph(session)
 
 
 @router.get("/api/sessions/{session_id}/cryosparc/volume")

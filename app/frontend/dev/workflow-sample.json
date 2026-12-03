@@ -1,0 +1,1150 @@
+{
+ "project_uid": "P12",
+ "workspace_uid": "W1",
+ "cryosparc_url": "http://localhost:39000",
+ "sources": {
+  "cryosparc": {
+   "ok": true,
+   "from": "api",
+   "warning": null
+  },
+  "relion": {
+   "ok": true,
+   "root": "/data/cryosparc/CS-example/relion",
+   "warning": null
+  },
+  "code": {
+   "ok": true,
+   "warning": null
+  }
+ },
+ "nodes": [
+  {
+   "id": "cs:J1",
+   "system": "cryosparc",
+   "label": "J1",
+   "type": "import_movies",
+   "type_title": "Import Movies",
+   "title": "Movies, 0.822 A",
+   "stage": "import",
+   "status": "completed",
+   "created_at": "2026-11-20T09:00:00+00:00",
+   "started_at": "2026-11-20T09:01:00+00:00",
+   "completed_at": "2026-11-20T09:09:00+00:00",
+   "resolution_A": null,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "queue_message": null
+   }
+  },
+  {
+   "id": "cs:J2",
+   "system": "cryosparc",
+   "label": "J2",
+   "type": "patch_motion_correction_multi",
+   "type_title": "Patch Motion Correction",
+   "title": "",
+   "stage": "motion_ctf",
+   "status": "completed",
+   "created_at": "2026-11-20T09:10:00+00:00",
+   "started_at": "2026-11-20T09:11:00+00:00",
+   "completed_at": "2026-11-20T09:19:00+00:00",
+   "resolution_A": null,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "queue_message": null
+   }
+  },
+  {
+   "id": "cs:J3",
+   "system": "cryosparc",
+   "label": "J3",
+   "type": "patch_ctf_estimation_multi",
+   "type_title": "Patch CTF Estimation",
+   "title": "",
+   "stage": "motion_ctf",
+   "status": "completed",
+   "created_at": "2026-11-20T09:30:00+00:00",
+   "started_at": "2026-11-20T09:31:00+00:00",
+   "completed_at": "2026-11-20T09:39:00+00:00",
+   "resolution_A": null,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "queue_message": null
+   }
+  },
+  {
+   "id": "cs:J4",
+   "system": "cryosparc",
+   "label": "J4",
+   "type": "curate_exposures_v2",
+   "type_title": "Curate Exposures",
+   "title": "CTF fit better than 4 A",
+   "stage": "motion_ctf",
+   "status": "completed",
+   "created_at": "2026-11-20T09:45:00+00:00",
+   "started_at": "2026-11-20T09:46:00+00:00",
+   "completed_at": "2026-11-20T09:54:00+00:00",
+   "resolution_A": null,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "queue_message": null
+   }
+  },
+  {
+   "id": "cs:J5",
+   "system": "cryosparc",
+   "label": "J5",
+   "type": "blob_picker_gpu",
+   "type_title": "Blob Picker",
+   "title": "80 to 120 A",
+   "stage": "picking",
+   "status": "completed",
+   "created_at": "2026-11-20T10:00:00+00:00",
+   "started_at": "2026-11-20T10:01:00+00:00",
+   "completed_at": "2026-11-20T10:09:00+00:00",
+   "resolution_A": null,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "queue_message": null
+   }
+  },
+  {
+   "id": "cs:J6",
+   "system": "cryosparc",
+   "label": "J6",
+   "type": "inspect_picks_v2",
+   "type_title": "Inspect Particle Picks",
+   "title": "",
+   "stage": "picking",
+   "status": "completed",
+   "created_at": "2026-11-20T10:10:00+00:00",
+   "started_at": "2026-11-20T10:11:00+00:00",
+   "completed_at": "2026-11-20T10:19:00+00:00",
+   "resolution_A": null,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "queue_message": null
+   }
+  },
+  {
+   "id": "cs:J7",
+   "system": "cryosparc",
+   "label": "J7",
+   "type": "extract_micrographs_multi",
+   "type_title": "Extract From Micrographs",
+   "title": "Box 256, binned to 64",
+   "stage": "particles",
+   "status": "completed",
+   "created_at": "2026-11-20T10:20:00+00:00",
+   "started_at": "2026-11-20T10:21:00+00:00",
+   "completed_at": "2026-11-20T10:29:00+00:00",
+   "resolution_A": null,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "queue_message": null
+   }
+  },
+  {
+   "id": "cs:J8",
+   "system": "cryosparc",
+   "label": "J8",
+   "type": "class_2D_new",
+   "type_title": "2D Classification",
+   "title": "100 classes",
+   "stage": "class2d",
+   "status": "completed",
+   "created_at": "2026-11-20T10:40:00+00:00",
+   "started_at": "2026-11-20T10:41:00+00:00",
+   "completed_at": "2026-11-20T10:49:00+00:00",
+   "resolution_A": null,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "queue_message": null
+   }
+  },
+  {
+   "id": "cs:J9",
+   "system": "cryosparc",
+   "label": "J9",
+   "type": "select_2D",
+   "type_title": "Select 2D Classes",
+   "title": "Kept 31 classes",
+   "stage": "class2d",
+   "status": "completed",
+   "created_at": "2026-11-20T11:00:00+00:00",
+   "started_at": "2026-11-20T11:01:00+00:00",
+   "completed_at": "2026-11-20T11:09:00+00:00",
+   "resolution_A": null,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "queue_message": null
+   }
+  },
+  {
+   "id": "cs:J10",
+   "system": "cryosparc",
+   "label": "J10",
+   "type": "template_picker_gpu",
+   "type_title": "Template Picker",
+   "title": "",
+   "stage": "picking",
+   "status": "completed",
+   "created_at": "2026-11-20T11:10:00+00:00",
+   "started_at": "2026-11-20T11:11:00+00:00",
+   "completed_at": "2026-11-20T11:19:00+00:00",
+   "resolution_A": null,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "queue_message": null
+   }
+  },
+  {
+   "id": "cs:J11",
+   "system": "cryosparc",
+   "label": "J11",
+   "type": "extract_micrographs_multi",
+   "type_title": "Extract From Micrographs",
+   "title": "Box 256",
+   "stage": "particles",
+   "status": "completed",
+   "created_at": "2026-11-20T11:25:00+00:00",
+   "started_at": "2026-11-20T11:26:00+00:00",
+   "completed_at": "2026-11-20T11:34:00+00:00",
+   "resolution_A": null,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "queue_message": null
+   }
+  },
+  {
+   "id": "cs:J12",
+   "system": "cryosparc",
+   "label": "J12",
+   "type": "class_2D_new",
+   "type_title": "2D Classification",
+   "title": "Round 2",
+   "stage": "class2d",
+   "status": "failed",
+   "created_at": "2026-11-20T11:40:00+00:00",
+   "started_at": "2026-11-20T11:41:00+00:00",
+   "completed_at": null,
+   "resolution_A": null,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "queue_message": null
+   }
+  },
+  {
+   "id": "cs:J13",
+   "system": "cryosparc",
+   "label": "J13",
+   "type": "class_2D_new",
+   "type_title": "2D Classification",
+   "title": "Round 2, smaller batch",
+   "stage": "class2d",
+   "status": "completed",
+   "created_at": "2026-11-20T11:50:00+00:00",
+   "started_at": "2026-11-20T11:51:00+00:00",
+   "completed_at": "2026-11-20T11:59:00+00:00",
+   "resolution_A": null,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "queue_message": null
+   }
+  },
+  {
+   "id": "cs:J14",
+   "system": "cryosparc",
+   "label": "J14",
+   "type": "select_2D",
+   "type_title": "Select 2D Classes",
+   "title": "",
+   "stage": "class2d",
+   "status": "completed",
+   "created_at": "2026-11-20T12:10:00+00:00",
+   "started_at": "2026-11-20T12:11:00+00:00",
+   "completed_at": "2026-11-20T12:19:00+00:00",
+   "resolution_A": null,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "queue_message": null
+   }
+  },
+  {
+   "id": "cs:J15",
+   "system": "cryosparc",
+   "label": "J15",
+   "type": "homo_abinit",
+   "type_title": "Ab-Initio Reconstruction",
+   "title": "3 classes",
+   "stage": "initial_model",
+   "status": "completed",
+   "created_at": "2026-11-20T12:20:00+00:00",
+   "started_at": "2026-11-20T12:21:00+00:00",
+   "completed_at": "2026-11-20T12:29:00+00:00",
+   "resolution_A": null,
+   "maps": 3,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "queue_message": null
+   }
+  },
+  {
+   "id": "cs:J16",
+   "system": "cryosparc",
+   "label": "J16",
+   "type": "hetero_refine",
+   "type_title": "Heterogeneous Refinement",
+   "title": "",
+   "stage": "classify3d",
+   "status": "completed",
+   "created_at": "2026-11-20T12:40:00+00:00",
+   "started_at": "2026-11-20T12:41:00+00:00",
+   "completed_at": "2026-11-20T12:49:00+00:00",
+   "resolution_A": 6.9,
+   "maps": 3,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "queue_message": null
+   }
+  },
+  {
+   "id": "cs:J17",
+   "system": "cryosparc",
+   "label": "J17",
+   "type": "nonuniform_refine_new",
+   "type_title": "Non-uniform Refinement",
+   "title": "Class 1, C2",
+   "stage": "refine",
+   "status": "completed",
+   "created_at": "2026-11-20T13:00:00+00:00",
+   "started_at": "2026-11-20T13:01:00+00:00",
+   "completed_at": "2026-11-20T13:09:00+00:00",
+   "resolution_A": 3.42,
+   "maps": 4,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "queue_message": null
+   }
+  },
+  {
+   "id": "cs:J18",
+   "system": "cryosparc",
+   "label": "J18",
+   "type": "nonuniform_refine_new",
+   "type_title": "Non-uniform Refinement",
+   "title": "Class 1, C1",
+   "stage": "refine",
+   "status": "killed",
+   "created_at": "2026-11-20T13:05:00+00:00",
+   "started_at": "2026-11-20T13:06:00+00:00",
+   "completed_at": null,
+   "resolution_A": null,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "queue_message": null
+   }
+  },
+  {
+   "id": "cs:J19",
+   "system": "cryosparc",
+   "label": "J19",
+   "type": "snowflake",
+   "type_title": "External Job",
+   "title": "RELION Blush refinement",
+   "stage": "external",
+   "status": "completed",
+   "created_at": "2026-11-20T14:40:00+00:00",
+   "started_at": "2026-11-20T14:41:00+00:00",
+   "completed_at": "2026-11-20T14:49:00+00:00",
+   "resolution_A": 3.31,
+   "maps": 3,
+   "is_final_result": false,
+   "outside": false,
+   "origin": "relion",
+   "details": {
+    "queue_message": null
+   }
+  },
+  {
+   "id": "cs:J20",
+   "system": "cryosparc",
+   "label": "J20",
+   "type": "snowflake",
+   "type_title": "External Job",
+   "title": "Particles with balanced views",
+   "stage": "external",
+   "status": "completed",
+   "created_at": "2026-11-20T13:30:00+00:00",
+   "started_at": "2026-11-20T13:31:00+00:00",
+   "completed_at": "2026-11-20T13:39:00+00:00",
+   "resolution_A": null,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": false,
+   "origin": "agent",
+   "details": {
+    "queue_message": null
+   }
+  },
+  {
+   "id": "cs:J21",
+   "system": "cryosparc",
+   "label": "J21",
+   "type": "nonuniform_refine_new",
+   "type_title": "Non-uniform Refinement",
+   "title": "Balanced views",
+   "stage": "refine",
+   "status": "completed",
+   "created_at": "2026-11-20T13:40:00+00:00",
+   "started_at": "2026-11-20T13:41:00+00:00",
+   "completed_at": "2026-11-20T13:49:00+00:00",
+   "resolution_A": 3.18,
+   "maps": 4,
+   "is_final_result": true,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "queue_message": null
+   }
+  },
+  {
+   "id": "cs:J22",
+   "system": "cryosparc",
+   "label": "J22",
+   "type": "local_resolution",
+   "type_title": "Local Resolution Estimation",
+   "title": "",
+   "stage": "postprocess",
+   "status": "running",
+   "created_at": "2026-11-20T15:00:00+00:00",
+   "started_at": "2026-11-20T15:01:00+00:00",
+   "completed_at": null,
+   "resolution_A": null,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "queue_message": null
+   }
+  },
+  {
+   "id": "cs:J23",
+   "system": "cryosparc",
+   "label": "J23",
+   "type": "orientation_diagnostics",
+   "type_title": "Orientation Diagnostics",
+   "title": "",
+   "stage": "postprocess",
+   "status": "queued",
+   "created_at": "2026-11-20T15:01:00+00:00",
+   "started_at": "2026-11-20T15:02:00+00:00",
+   "completed_at": null,
+   "resolution_A": null,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "queue_message": "Waiting for a GPU"
+   }
+  },
+  {
+   "id": "cs:J90",
+   "system": "cryosparc",
+   "label": "J90",
+   "type": "",
+   "type_title": "",
+   "title": "",
+   "stage": "utility",
+   "status": "unknown",
+   "created_at": null,
+   "started_at": null,
+   "completed_at": null,
+   "resolution_A": null,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": true,
+   "origin": null,
+   "details": {
+    "queue_message": null
+   }
+  },
+  {
+   "id": "relion:Export/job001",
+   "system": "relion",
+   "label": "Export/job001",
+   "type": "Export",
+   "type_title": "Particle export",
+   "title": "Particles of J17",
+   "stage": "import",
+   "status": "completed",
+   "created_at": "2026-11-20T14:00:00+00:00",
+   "started_at": "2026-11-20T14:00:00+00:00",
+   "completed_at": "2026-11-20T14:08:00+00:00",
+   "resolution_A": null,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "params": {},
+    "inputs": {
+     "cryosparc_job": "J17",
+     "cryosparc_output": "particles"
+    },
+    "gpus": [],
+    "error": null,
+    "returned": []
+   }
+  },
+  {
+   "id": "relion:Refine3D/job002",
+   "system": "relion",
+   "label": "Refine3D/job002",
+   "type": "Refine3D",
+   "type_title": "3D refinement",
+   "title": "Blush, local searches",
+   "stage": "refine",
+   "status": "completed",
+   "created_at": "2026-11-20T14:10:00+00:00",
+   "started_at": "2026-11-20T14:10:00+00:00",
+   "completed_at": "2026-11-20T14:18:00+00:00",
+   "resolution_A": 3.31,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "params": {
+     "blush": true,
+     "local": true,
+     "symmetry": "C2",
+     "particle_diameter_A": 140
+    },
+    "inputs": {
+     "particles": "Export/job001/particles.star",
+     "reference": "Maps/J17_map.mrc",
+     "mask": "Maps/J17_mask.mrc"
+    },
+    "gpus": [
+     1
+    ],
+    "error": null,
+    "returned": [
+     "J19"
+    ]
+   }
+  },
+  {
+   "id": "relion:PostProcess/job003",
+   "system": "relion",
+   "label": "PostProcess/job003",
+   "type": "PostProcess",
+   "type_title": "Post-processing",
+   "title": "",
+   "stage": "postprocess",
+   "status": "completed",
+   "created_at": "2026-11-20T14:30:00+00:00",
+   "started_at": "2026-11-20T14:30:00+00:00",
+   "completed_at": "2026-11-20T14:38:00+00:00",
+   "resolution_A": 3.31,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "params": {
+     "bfactor": null
+    },
+    "inputs": {
+     "refine": "Refine3D/job002",
+     "mask": "Maps/J17_mask.mrc"
+    },
+    "gpus": [],
+    "error": null,
+    "returned": []
+   }
+  },
+  {
+   "id": "relion:Class3D/job004",
+   "system": "relion",
+   "label": "Class3D/job004",
+   "type": "Class3D",
+   "type_title": "3D classification",
+   "title": "No alignment, focus mask, T=20",
+   "stage": "classify3d",
+   "status": "running",
+   "created_at": "2026-11-20T14:45:00+00:00",
+   "started_at": "2026-11-20T14:45:00+00:00",
+   "completed_at": null,
+   "resolution_A": null,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "params": {
+     "classes": 4,
+     "tau": 20,
+     "align": false
+    },
+    "inputs": {
+     "particles": "Refine3D/job002/run_data.star",
+     "reference": "Refine3D/job002/run_class001.mrc",
+     "mask": "Maps/focus.mrc"
+    },
+    "gpus": [
+     1
+    ],
+    "error": null,
+    "returned": []
+   }
+  },
+  {
+   "id": "relion:MaskCreate/job005",
+   "system": "relion",
+   "label": "MaskCreate/job005",
+   "type": "MaskCreate",
+   "type_title": "Mask",
+   "title": "",
+   "stage": "postprocess",
+   "status": "failed",
+   "created_at": "2026-11-20T14:20:00+00:00",
+   "started_at": "2026-11-20T14:20:00+00:00",
+   "completed_at": null,
+   "resolution_A": null,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "params": {},
+    "inputs": {
+     "volume": "Refine3D/job002/run_class001.mrc"
+    },
+    "gpus": [],
+    "error": "relion_mask_create: threshold is above the map maximum",
+    "returned": []
+   }
+  },
+  {
+   "id": "code:310",
+   "system": "code",
+   "label": "Code",
+   "type": "code",
+   "type_title": "Analysis code",
+   "title": "The blob picker found far more particles on the thick-ice micrographs.",
+   "stage": "analysis",
+   "status": "completed",
+   "created_at": "2026-11-20T10:12:00+00:00",
+   "started_at": "2026-11-20T10:12:00+00:00",
+   "completed_at": "2026-11-20T10:14:00+00:00",
+   "resolution_A": null,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "steps": [
+     {
+      "item_id": 310,
+      "tool": "run_code",
+      "summary": "Overlay the picks on four micrographs",
+      "note": "The blob picker found far more particles on the thick-ice micrographs. I will overlay the picks on four micrographs to see whether the extra picks sit on ice contamination.",
+      "lines": 18,
+      "writes": [
+       "plots/step_310.png"
+      ],
+      "ok": true,
+      "created_at": "2026-11-20T10:12:00+00:00",
+      "code": "import numpy as np, matplotlib\nmatplotlib.use('Agg')\nimport matplotlib.pyplot as plt\n# Overlay the picks on four micrographs\nparticles = job.load_output('particles')\nprint(len(particles))\nplt.savefig('plots/step.png')\n",
+      "code_truncated": false,
+      "output": "182344\nsaved plots/step.png\n"
+     },
+     {
+      "item_id": 314,
+      "tool": "run_code",
+      "summary": "Overlay the picks on four micrographs (again, other settings)",
+      "lines": 25,
+      "writes": [
+       "plots/step_314.png"
+      ],
+      "ok": true,
+      "created_at": "2026-11-20T10:13:00+00:00",
+      "code": "import numpy as np, matplotlib\nmatplotlib.use('Agg')\nimport matplotlib.pyplot as plt\n# Overlay the picks on four micrographs\nparticles = job.load_output('particles')\nprint(len(particles))\nplt.savefig('plots/step.png')\n",
+      "code_truncated": false,
+      "output": "182344\nsaved plots/step.png\n"
+     }
+    ],
+    "images": [
+     {
+      "item_id": 312,
+      "index": 0
+     },
+     {
+      "item_id": 313,
+      "index": 0
+     }
+    ]
+   }
+  },
+  {
+   "id": "code:520",
+   "system": "code",
+   "label": "Code",
+   "type": "code",
+   "type_title": "Analysis code",
+   "title": "Montage of the particles of class 92",
+   "stage": "analysis",
+   "status": "completed",
+   "created_at": "2026-11-20T11:05:00+00:00",
+   "started_at": "2026-11-20T11:05:00+00:00",
+   "completed_at": "2026-11-20T11:06:00+00:00",
+   "resolution_A": null,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "steps": [
+     {
+      "item_id": 520,
+      "tool": "run_code",
+      "summary": "Montage of the particles of class 92",
+      "lines": 18,
+      "writes": [
+       "plots/step_520.png"
+      ],
+      "ok": true,
+      "created_at": "2026-11-20T11:05:00+00:00",
+      "code": "import numpy as np, matplotlib\nmatplotlib.use('Agg')\nimport matplotlib.pyplot as plt\n# Montage of the particles of class 92\nparticles = job.load_output('particles')\nprint(len(particles))\nplt.savefig('plots/step.png')\n",
+      "code_truncated": false,
+      "output": "182344\nsaved plots/step.png\n"
+     }
+    ],
+    "images": [
+     {
+      "item_id": 522,
+      "index": 0
+     }
+    ]
+   }
+  },
+  {
+   "id": "code:700",
+   "system": "code",
+   "label": "Code",
+   "type": "code",
+   "type_title": "Analysis code",
+   "title": "The J17 refinement reached 3.4 Å, but the FSC curve has a shoulder and…",
+   "stage": "analysis",
+   "status": "completed",
+   "created_at": "2026-11-20T13:20:00+00:00",
+   "started_at": "2026-11-20T13:20:00+00:00",
+   "completed_at": "2026-11-20T13:23:00+00:00",
+   "resolution_A": null,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "steps": [
+     {
+      "item_id": 700,
+      "tool": "run_code",
+      "summary": "View distribution of the J17 particles, and a balanced subset",
+      "note": "The J17 refinement reached 3.4 Å, but the FSC curve has a shoulder and the map looks stretched along one axis. That usually means a preferred view. I will plot the view distribution of the J17 particles from their poses, then build a subset that caps each view bin at the median count. If the stretched look goes away in a refinement of that subset, the anisotropy comes from the views and not from the particles themselves. The subset keeps every particle from rare views, so the total count drops by about a third. I will also print the number of particles per bin so the cut is easy to check.",
+      "lines": 18,
+      "writes": [
+       "plots/step_700.png"
+      ],
+      "ok": true,
+      "created_at": "2026-11-20T13:20:00+00:00",
+      "code": "import numpy as np, matplotlib\nmatplotlib.use('Agg')\nimport matplotlib.pyplot as plt\n# View distribution of the J17 particles, and a balanced subset\nparticles = job.load_output('particles')\nprint(len(particles))\nplt.savefig('plots/step.png')\n",
+      "code_truncated": false,
+      "output": "182344\nsaved plots/step.png\n"
+     },
+     {
+      "item_id": 704,
+      "tool": "run_code",
+      "summary": "View distribution of the J17 particles, and a balanced subset (again, other settings)",
+      "lines": 25,
+      "writes": [
+       "plots/step_704.png"
+      ],
+      "ok": true,
+      "created_at": "2026-11-20T13:21:00+00:00",
+      "code": "import numpy as np, matplotlib\nmatplotlib.use('Agg')\nimport matplotlib.pyplot as plt\n# View distribution of the J17 particles, and a balanced subset\nparticles = job.load_output('particles')\nprint(len(particles))\nplt.savefig('plots/step.png')\n",
+      "code_truncated": false,
+      "output": "182344\nsaved plots/step.png\n"
+     },
+     {
+      "item_id": 708,
+      "tool": "run_code",
+      "summary": "View distribution of the J17 particles, and a balanced subset (again, other settings)",
+      "lines": 32,
+      "writes": [
+       "plots/step_708.png"
+      ],
+      "ok": true,
+      "created_at": "2026-11-20T13:22:00+00:00",
+      "code": "import numpy as np, matplotlib\nmatplotlib.use('Agg')\nimport matplotlib.pyplot as plt\n# View distribution of the J17 particles, and a balanced subset\nparticles = job.load_output('particles')\nprint(len(particles))\nplt.savefig('plots/step.png')\n",
+      "code_truncated": false,
+      "output": "182344\nsaved plots/step.png\n"
+     }
+    ],
+    "images": [
+     {
+      "item_id": 702,
+      "index": 0
+     }
+    ]
+   }
+  },
+  {
+   "id": "code:905",
+   "system": "code",
+   "label": "Code",
+   "type": "code",
+   "type_title": "Analysis code",
+   "title": "Slices of the three class volumes",
+   "stage": "analysis",
+   "status": "failed",
+   "created_at": "2026-11-20T12:45:00+00:00",
+   "started_at": "2026-11-20T12:45:00+00:00",
+   "completed_at": "2026-11-20T12:46:00+00:00",
+   "resolution_A": null,
+   "maps": 0,
+   "is_final_result": false,
+   "outside": false,
+   "origin": null,
+   "details": {
+    "steps": [
+     {
+      "item_id": 905,
+      "tool": "run_code",
+      "summary": "Slices of the three class volumes",
+      "lines": 18,
+      "writes": [
+       "plots/step_905.png"
+      ],
+      "ok": false,
+      "created_at": "2026-11-20T12:45:00+00:00",
+      "code": "import numpy as np, matplotlib\nmatplotlib.use('Agg')\nimport matplotlib.pyplot as plt\n# Slices of the three class volumes\nparticles = job.load_output('particles')\nprint(len(particles))\nplt.savefig('plots/step.png')\n",
+      "code_truncated": false,
+      "output": "182344\nsaved plots/step.png\n"
+     }
+    ],
+    "images": []
+   }
+  }
+ ],
+ "edges": [
+  {
+   "id": "e1",
+   "source": "cs:J1",
+   "target": "cs:J2",
+   "kind": "data",
+   "label": "exposures"
+  },
+  {
+   "id": "e2",
+   "source": "cs:J2",
+   "target": "cs:J3",
+   "kind": "data",
+   "label": "exposures"
+  },
+  {
+   "id": "e3",
+   "source": "cs:J3",
+   "target": "cs:J4",
+   "kind": "data",
+   "label": "exposures"
+  },
+  {
+   "id": "e4",
+   "source": "cs:J4",
+   "target": "cs:J5",
+   "kind": "data",
+   "label": "exposures"
+  },
+  {
+   "id": "e5",
+   "source": "cs:J5",
+   "target": "cs:J6",
+   "kind": "data",
+   "label": "exposures, particles"
+  },
+  {
+   "id": "e6",
+   "source": "cs:J6",
+   "target": "cs:J7",
+   "kind": "data",
+   "label": "exposures, particles"
+  },
+  {
+   "id": "e7",
+   "source": "cs:J7",
+   "target": "cs:J8",
+   "kind": "data",
+   "label": "particles"
+  },
+  {
+   "id": "e8",
+   "source": "cs:J8",
+   "target": "cs:J9",
+   "kind": "data",
+   "label": "particles, templates"
+  },
+  {
+   "id": "e9",
+   "source": "cs:J9",
+   "target": "cs:J10",
+   "kind": "data",
+   "label": "templates"
+  },
+  {
+   "id": "e10",
+   "source": "cs:J4",
+   "target": "cs:J10",
+   "kind": "data",
+   "label": "exposures"
+  },
+  {
+   "id": "e11",
+   "source": "cs:J10",
+   "target": "cs:J11",
+   "kind": "data",
+   "label": "exposures, particles"
+  },
+  {
+   "id": "e12",
+   "source": "cs:J11",
+   "target": "cs:J12",
+   "kind": "data",
+   "label": "particles"
+  },
+  {
+   "id": "e13",
+   "source": "cs:J11",
+   "target": "cs:J13",
+   "kind": "data",
+   "label": "particles"
+  },
+  {
+   "id": "e14",
+   "source": "cs:J13",
+   "target": "cs:J14",
+   "kind": "data",
+   "label": "particles, templates"
+  },
+  {
+   "id": "e15",
+   "source": "cs:J14",
+   "target": "cs:J15",
+   "kind": "data",
+   "label": "particles"
+  },
+  {
+   "id": "e16",
+   "source": "cs:J15",
+   "target": "cs:J16",
+   "kind": "data",
+   "label": "particles, volume"
+  },
+  {
+   "id": "e17",
+   "source": "cs:J14",
+   "target": "cs:J16",
+   "kind": "data",
+   "label": "particles"
+  },
+  {
+   "id": "e18",
+   "source": "cs:J16",
+   "target": "cs:J17",
+   "kind": "data",
+   "label": "particles, volume"
+  },
+  {
+   "id": "e19",
+   "source": "cs:J16",
+   "target": "cs:J18",
+   "kind": "data",
+   "label": "particles, volume"
+  },
+  {
+   "id": "e20",
+   "source": "cs:J17",
+   "target": "cs:J21",
+   "kind": "data",
+   "label": "volume"
+  },
+  {
+   "id": "e21",
+   "source": "cs:J20",
+   "target": "cs:J21",
+   "kind": "data",
+   "label": "particles"
+  },
+  {
+   "id": "e22",
+   "source": "cs:J21",
+   "target": "cs:J22",
+   "kind": "data",
+   "label": "volume"
+  },
+  {
+   "id": "e23",
+   "source": "cs:J21",
+   "target": "cs:J23",
+   "kind": "data",
+   "label": "volume, particles"
+  },
+  {
+   "id": "e24",
+   "source": "cs:J90",
+   "target": "cs:J17",
+   "kind": "data",
+   "label": "mask"
+  },
+  {
+   "id": "e25",
+   "source": "cs:J17",
+   "target": "relion:Export/job001",
+   "kind": "data",
+   "label": "export"
+  },
+  {
+   "id": "e26",
+   "source": "cs:J17",
+   "target": "relion:Refine3D/job002",
+   "kind": "data",
+   "label": "export"
+  },
+  {
+   "id": "e27",
+   "source": "relion:Export/job001",
+   "target": "relion:Refine3D/job002",
+   "kind": "data",
+   "label": "particles"
+  },
+  {
+   "id": "e28",
+   "source": "relion:Refine3D/job002",
+   "target": "relion:PostProcess/job003",
+   "kind": "data",
+   "label": "refine"
+  },
+  {
+   "id": "e29",
+   "source": "relion:Refine3D/job002",
+   "target": "relion:Class3D/job004",
+   "kind": "data",
+   "label": "particles, reference"
+  },
+  {
+   "id": "e30",
+   "source": "relion:Refine3D/job002",
+   "target": "relion:MaskCreate/job005",
+   "kind": "data",
+   "label": "volume"
+  },
+  {
+   "id": "e31",
+   "source": "relion:Refine3D/job002",
+   "target": "cs:J19",
+   "kind": "data",
+   "label": "return"
+  },
+  {
+   "id": "e32",
+   "source": "cs:J6",
+   "target": "code:310",
+   "kind": "reference",
+   "label": null
+  },
+  {
+   "id": "e33",
+   "source": "cs:J9",
+   "target": "code:520",
+   "kind": "after",
+   "label": null
+  },
+  {
+   "id": "e34",
+   "source": "cs:J17",
+   "target": "code:700",
+   "kind": "reference",
+   "label": null
+  },
+  {
+   "id": "e35",
+   "source": "code:700",
+   "target": "cs:J20",
+   "kind": "reference",
+   "label": "created"
+  },
+  {
+   "id": "e36",
+   "source": "cs:J16",
+   "target": "code:905",
+   "kind": "after",
+   "label": null
+  }
+ ]
+}

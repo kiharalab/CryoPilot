@@ -1,3 +1,5 @@
 node_modules/
 dist/
 public/molstar/
+# Real workflow payloads for the dev page stay local.
+dev/*.local.json

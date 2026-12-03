@@ -63,7 +63,7 @@ export const useApp = create((set, get) => ({
   sidebarOpen: true,
   workbenchOpen: true,
   bottomOpen: false,
-  /** 'viewer' | 'maps' | 'daq' | 'files' | 'file:<root>:<path>' */
+  /** 'viewer' | 'maps' | 'workflow' | 'daq' | 'files' | 'file:<root>:<path>' */
   workbenchTab: 'viewer',
   /** File preview tabs in the workbench: [{root, path, name}] */
   openFiles: [],

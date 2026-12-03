@@ -286,6 +286,36 @@ def _label(result: str, group: str, group_has_sharp: bool) -> tuple[str, str]:
     return kind, label
 
 
+def _input_connections(doc: dict[str, Any]) -> list[dict[str, str]]:
+    """Each input connection as {name, type, job_uid, output}, in document order.
+
+    v5 documents have ``spec.inputs[name].connections``; v4 documents have
+    ``input_slot_groups[*].connections`` with ``group_name`` for the output.
+    """
+
+    spec = doc.get("spec") if isinstance(doc.get("spec"), dict) else {}
+    inputs = spec.get("inputs")
+    if isinstance(inputs, dict):
+        slots = list(inputs.items())
+    else:
+        slots = [(group.get("name"), group) for group in doc.get("input_slot_groups") or [] if isinstance(group, dict)]
+    connections = []
+    for name, slot in slots:
+        if not isinstance(slot, dict):
+            continue
+        for connection in slot.get("connections") or []:
+            if isinstance(connection, dict) and connection.get("job_uid"):
+                connections.append(
+                    {
+                        "name": str(name or ""),
+                        "type": str(slot.get("type") or ""),
+                        "job_uid": str(connection["job_uid"]),
+                        "output": str(connection.get("output") or connection.get("group_name") or ""),
+                    }
+                )
+    return connections
+
+
 def parse_job(doc: dict[str, Any]) -> dict[str, Any]:
     """A job and its map outputs from a CryoSPARC job document (API model dump or ``job.json``)."""
 
@@ -378,6 +408,8 @@ def parse_job(doc: dict[str, Any]) -> dict[str, Any]:
         "queue_message": str(doc.get("queue_message") or "") or None,
         "workspace_uids": [str(uid) for uid in doc.get("workspace_uids") or []],
         "parents": [str(uid) for uid in doc.get("parents") or []],
+        # Which input each parent feeds, for the labels of the workflow graph.
+        "inputs": _input_connections(doc),
         "is_final_result": bool(doc.get("is_final_result")),
         "deleted": bool(doc.get("deleted")),
         "resolution_A": min(resolutions) if resolutions else None,

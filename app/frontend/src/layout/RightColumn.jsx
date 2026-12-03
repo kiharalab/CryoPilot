@@ -1,13 +1,14 @@
 // Right side of the window: the workbench tabs on top, the terminal and
 // agent logs underneath. Fixed tabs stay mounted while hidden so Mol* scenes,
 // scroll positions, and terminals survive switching tabs.
-import { Box, FileText, Files, FlaskConical, Layers, ScrollText, SquareTerminal, X } from 'lucide-react'
+import { Box, FileText, Files, FlaskConical, Layers, ScrollText, SquareTerminal, Workflow, X } from 'lucide-react'
 import { useApp } from '../store/app'
 import { IconButton, TabStrip } from '../components/ui'
 import { cx } from '../lib/cx'
 import { basename } from '../lib/format'
 import { ViewerPanel } from '../features/viewer/ViewerPanel'
 import { MapsPanel } from '../features/maps/MapsPanel'
+import { WorkflowPanel } from '../features/workflow/WorkflowPanel'
 import { DaqPanel } from '../features/daq/DaqPanel'
 import { FilesPanel } from '../features/files/FilesPanel'
 import { FilePreview } from '../features/files/FilePreview'
@@ -17,6 +18,7 @@ import { LogsPanel } from '../features/logs/LogsPanel'
 const FIXED_TABS = [
   { value: 'viewer', label: 'Viewer', icon: Box },
   { value: 'maps', label: 'Maps', icon: Layers },
+  { value: 'workflow', label: 'Workflow', icon: Workflow },
   { value: 'daq', label: 'DAQ', icon: FlaskConical },
   { value: 'files', label: 'Files', icon: Files },
 ]
@@ -51,6 +53,9 @@ function Workbench() {
         </Pane>
         <Pane active={tab === 'maps'}>
           <MapsPanel active={tab === 'maps'} />
+        </Pane>
+        <Pane active={tab === 'workflow'}>
+          <WorkflowPanel active={tab === 'workflow'} />
         </Pane>
         <Pane active={tab === 'daq'}>
           <DaqPanel active={tab === 'daq'} />

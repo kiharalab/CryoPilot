@@ -220,6 +220,37 @@ project's modeling workspace (`data/P61_J29_map_sharp.mrc`, for example), becaus
 tools refuse paths outside their workspace, and adds the job, map type, resolution, and pixel size to
 the agent's request.
 
+## Workflow graph
+
+`GET /api/sessions/{id}/workflow` returns one reconstruction session as a graph of nodes and edges for
+the **Workflow** tab. The nodes come from three sources:
+
+- CryoSPARC jobs of the session's workspace, read the same way as for the Maps tab. A parent job outside
+  the workspace is a stub.
+- RELION jobs that the agent ran through `rln`, read from the job records in the project's `relion`
+  folder (`relion_bridge.list_records`). Records of other sessions of the same project are left out.
+- Code steps: the agent's own analysis code from the transcript. A `run_code` or `run_and_wait` call is a
+  code step when it makes no job through `csw` or `rln`, and it writes a file, makes an External job, or
+  has 12 or more lines that use numpy, matplotlib, mrcfile, or scipy. Consecutive steps with the same
+  links are one node. A call whose result names an External job that it made is also a code step, even
+  when it manages other jobs too. Each step keeps what the agent wrote just before the call (its
+  reasoning summary or message), and the first sentence of that note is the node's title. Each request
+  reads only the transcript rows that are new since the last one.
+
+There are three edge kinds. A `data` edge is recorded data flow: CryoSPARC parents, RELION inputs,
+exports from CryoSPARC to RELION, and RELION results returned to CryoSPARC. A map in the `relion/Maps`
+folder counts as an export only when it is a link into a `J<n>` folder of the project; its name is not
+used. A `reference` edge links a
+job to a code step that names it, or a code step to the External job it made. An `after` edge places a
+code step that names no job after the last job the agent touched. It shows position in time, not an
+input. A code step without a result is `running` while the session runs, and `unknown` after it stops.
+
+A source that cannot be read, or that cannot be drawn, gives a warning in `sources`, and the graph
+comes back without it. A RELION record that cannot be read or drawn is counted in the warning. The
+route is read-only: it writes nothing to the CryoSPARC project folder, the `relion` folder, or the
+session database. It is outside the agent, which never sees it. The code is in
+`app/server/workflow_graph.py`, where `build_graph` is a pure function that a script can call.
+
 ## Where things live
 
 | What | Path |
@@ -247,6 +278,7 @@ Server (`app/server/`):
 | `credentials.py` | API key and passwords, in memory or remembered |
 | `routes_setup.py`, `guides.py` | License agreement, first-run setup, settings, connection tests, processing guides |
 | `routes_cryosparc.py`, `cryosparc_jobs.py`, `cryosparc_bridge.py`, `volumes.py` | CryoSPARC jobs, maps, previews, and job images |
+| `workflow_graph.py` | The workflow graph: CryoSPARC jobs, RELION jobs, and the agent's code steps |
 | `attachments.py` | Copies attached maps and files into the modeling workspace |
 | `routes_files.py`, `files.py` | Project file roots, browsing, previews, uploads, server path completion |
 | `routes_daq.py`, `daq.py` | DAQ results, per-residue scores, and DAQ-coloured models |

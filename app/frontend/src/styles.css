@@ -65,6 +65,20 @@
   /* The terminal's cyan stays cyan: programs use it to mean something. */
   --terminal-cyan: #0b7a88;
   --terminal-cyan-bright: #0a6c78;
+  /* Workflow graph: a colour band per pipeline stage, and the border of RELION jobs. */
+  --stage-import: #8c8a85;
+  --stage-motion-ctf: #5d86b0;
+  --stage-picking: #3f9a9b;
+  --stage-particles: #5e9d62;
+  --stage-class2d: #98a23e;
+  --stage-initial-model: #c99a35;
+  --stage-refine: #c9733f;
+  --stage-classify3d: #c25d78;
+  --stage-postprocess: #8c66b8;
+  --stage-utility: #aaa59c;
+  --stage-external: #8f7a63;
+  --stage-analysis: #6f8396;
+  --relion: #4a66c9;
   color-scheme: light;
 }
 
@@ -111,6 +125,19 @@
   --code-builtin: #f28fb8;
   --terminal-cyan: #3cb6c4;
   --terminal-cyan-bright: #6fcfda;
+  --stage-import: #9a978f;
+  --stage-motion-ctf: #7aa3cc;
+  --stage-picking: #5fb8b8;
+  --stage-particles: #7dbb80;
+  --stage-class2d: #b3bd5c;
+  --stage-initial-model: #dcb257;
+  --stage-refine: #e08d5c;
+  --stage-classify3d: #db7d96;
+  --stage-postprocess: #a988d1;
+  --stage-utility: #7c776e;
+  --stage-external: #ad977e;
+  --stage-analysis: #8ea2b4;
+  --relion: #8ea3f2;
   color-scheme: dark;
 }
 
