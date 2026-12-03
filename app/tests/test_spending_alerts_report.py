@@ -150,6 +150,10 @@ def test_openai_long_requests_cost_more_and_snapshots_have_the_model_price():
     long = pricing.estimate("gpt-5.5", {"input_tokens": 300_000, "output_tokens": 1000})
     assert long == pytest.approx(0.3 * 10 + 0.001 * 45)
     assert pricing.estimate("gpt-5.5-2026-04-23", {"output_tokens": 1000}) == pytest.approx(0.03)
+    record = {"input_tokens": 100_000, "cached_tokens": 100_000, "cache_write_tokens": 50_000, "output_tokens": 1000}
+    assert pricing.estimate("gpt-6.2-astra", record) == pytest.approx(0.1 * 8 + 0.1 * 0.4 + 0.05 * 10 + 0.001 * 40)
+    record["cached_tokens"] = 200_000
+    assert pricing.estimate("gpt-6.2-astra", record) == pytest.approx(0.1 * 16 + 0.2 * 0.8 + 0.05 * 20 + 0.001 * 60)
 
 
 def test_unknown_models_have_no_estimate_and_ollama_is_free():
@@ -161,10 +165,10 @@ def test_every_model_the_app_suggests_has_a_price():
     source = (REPO_ROOT / "app/frontend/src/features/setup/services.jsx").read_text()
     import re
 
-    lists = re.findall(r"export const (?:OPENAI|CLAUDE|GEMINI)_MODELS = \[(.*?)\]", source)
+    lists = re.findall(r"export const (?:OPENAI|CLAUDE|GEMINI)_MODELS = \[(.*?)\]", source, re.DOTALL)
     assert len(lists) == 3
     suggested = re.findall(r"'([\w.-]+)'", " ".join(lists))
-    assert "gpt-6.1-sol" in suggested and "claude-opus-5-5" in suggested and "gemini-4-neon" in suggested
+    assert "gpt-6.2-astra" in suggested and "claude-opus-5-5" in suggested and "gemini-4-neon" in suggested
     for model in suggested:
         assert pricing.price_for(model), model
 

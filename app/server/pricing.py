@@ -8,7 +8,7 @@ the session then shows tokens only and its spending limit cannot apply.
 Sources, checked on PRICES_AS_OF:
     https://developers.openai.com/api/docs/pricing
     https://platform.claude.com/docs/en/about-claude/pricing
-    https://ai.google.dev/gemini-api/docs/pricing (checked on 2026-11-30)
+    https://ai.google.dev/gemini-api/docs/pricing
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-PRICES_AS_OF = "2026-11-09"
+PRICES_AS_OF = "2026-12-02"
 
 # A provider's dated snapshot of a model, such as gpt-5.5-2026-04-23, has the model's price.
 _SNAPSHOT = re.compile(r"-(\d{4}-\d{2}-\d{2}|\d{8})$")
@@ -64,13 +64,14 @@ def _gemini(input: float, cached: float, output: float) -> Price:
 
 
 PRICES: dict[str, Price] = {
+    "gpt-6.2-astra": _openai(8.00, 0.40, 40.00, 10.00, 20.00),
+    "gpt-6.2-sol": _openai(2.00, 0.10, 10.00, 2.50, 5.00),
     "gpt-6-astra": _openai(10.00, 1.00, 50.00, 12.50, 25.00),
     "gpt-6.1-sol": _openai(2.00, 0.10, 10.00, 2.50, 5.00),
     "gpt-6.1-terra": _openai(1.00, 0.05, 5.00, 1.25, 2.50),
     "gpt-6-sol": _openai(2.00, 0.20, 10.00, 2.50, 5.00),
     "gpt-6-luna": _openai(0.10, 0.01, 0.50, 0.125, 0.25),
-    # OpenAI lists this price as promotional until 2026-11-30.
-    "gpt-5.6-sol": _openai(4.00, 0.40, 20.00, 5.00, 10.00),
+    "gpt-5.6-sol": _openai(5.00, 0.50, 30.00, 6.25, 12.50),
     "gpt-5.6-terra": _openai(2.00, 0.20, 12.00, 2.50, 5.00),
     "gpt-5.6-luna": _openai(0.20, 0.02, 1.20, 0.25, 0.50),
     "gpt-5.5": _openai(5.00, 0.50, 30.00),
@@ -100,7 +101,6 @@ PRICES: dict[str, Price] = {
     "claude-haiku-5-5": _claude(
         0.10, 0.01, 0.50, long_context=HAIKU_LONG_CONTEXT, long_input_factor=5.0, long_output_factor=5.0
     ),
-    # Google lists Carbon and Argon at half these prices through 2026-11-30.
     "gemini-4-carbon": _gemini(4.00, 0.20, 20.00),
     "gemini-4-argon": _gemini(4.00, 0.20, 20.00),
     "gemini-4-neon": _gemini(3.00, 0.15, 15.00),

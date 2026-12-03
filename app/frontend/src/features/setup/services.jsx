@@ -190,7 +190,16 @@ export async function saveAndTest(service, values, setup, settings = null) {
 
 // ------------------------------------------------------------ OpenAI models
 /** OpenAI models to offer: GPT-5.5, the default used in the paper, then the newest ones. */
-export const OPENAI_MODELS = ['gpt-5.5', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6.1-terra', 'gpt-5.6-sol', 'gpt-5.6-luna']
+export const OPENAI_MODELS = [
+  'gpt-5.5',
+  'gpt-6.2-astra',
+  'gpt-6.2-sol',
+  'gpt-6.1-sol',
+  'gpt-6-astra',
+  'gpt-6.1-terra',
+  'gpt-5.6-sol',
+  'gpt-5.6-luna',
+]
 
 /**
  * The model menus' groups, one per provider: `openai` (the account's models
@@ -211,7 +220,7 @@ export function modelGroups(openai = OPENAI_MODELS, extra = []) {
 }
 
 // Reasoning efforts the newest OpenAI models accept, from their model pages:
-// none of them takes 'minimal', and GPT-6 Astra and GPT-6.1 Sol always reason.
+// none of them takes 'minimal', and the GPT-6.2 models, GPT-6 Astra and GPT-6.1 Sol always reason.
 // Other models, and Claude models (whose client maps the levels), take every level offered.
 // Gemini 4 models always think and take no 'minimal'; Carbon and Argon stop at 'high'.
 const ALWAYS_REASONS = ['low', 'medium', 'high', 'xhigh', 'max']
@@ -220,6 +229,8 @@ const MODEL_EFFORTS = {
   'gemini-4-neon': ['low', 'medium', 'high', 'xhigh'],
   'gemini-4-hydrogen': ['low', 'medium', 'high', 'xhigh'],
   'gemini-4-argon': ['low', 'medium', 'high'],
+  'gpt-6.2-astra': ALWAYS_REASONS,
+  'gpt-6.2-sol': ALWAYS_REASONS,
   'gpt-6-astra': ALWAYS_REASONS,
   'gpt-6.1-sol': ALWAYS_REASONS,
   'gpt-6.1-terra': ['none', ...ALWAYS_REASONS],
