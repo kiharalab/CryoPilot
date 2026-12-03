@@ -1,5 +1,6 @@
 // Settings controls: a settings row, the model field with suggestions, the
-// reasoning-effort picker, and a hook that saves a change and updates setup.
+// reasoning-effort picker, a hook that saves a change and updates setup, and
+// a hook for a text field that saves when the user leaves it.
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { api } from '../../lib/api'
@@ -26,6 +27,31 @@ export function useSaveSettings() {
     },
     [setSetup, toast],
   )
+}
+
+/**
+ * A text setting saved when the field loses focus or Enter is pressed. Spread the
+ * result on an <Input>, or on a <PathInput>, whose onChange gives the text itself.
+ */
+export function useCommittedText(saved, fallback, onCommit) {
+  const [value, setValue] = useState(saved || fallback)
+  useEffect(() => setValue(saved || fallback), [saved, fallback])
+  const commit = () => {
+    const next = value.trim()
+    if (next === (saved || fallback)) return
+    onCommit(next, () => setValue(saved || fallback))
+  }
+  const props = {
+    value,
+    onChange: (next) => setValue(typeof next === 'string' ? next : next.target.value),
+    onBlur: commit,
+    onKeyDown: (event) => {
+      if (event.key === 'Enter') event.currentTarget.blur()
+    },
+    spellCheck: false,
+    autoComplete: 'off',
+  }
+  return props
 }
 
 /** A heading for a group of rows inside a settings section. `details` shows on hover beside the title. */

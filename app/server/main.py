@@ -33,6 +33,7 @@ from .state import (
     parse_spending_limit,
     processes,
     processing_guide,
+    relion_for_new_session,
     require_model_key,
     require_project,
     require_session,
@@ -156,21 +157,27 @@ async def create_reconstruction_session(project_id: str, request: Request) -> di
     guide = guides.normalize(body.get("processing_guide") or processing_guide())
     title = str(body.get("title") or "").strip() or manifest["user_goal"][:60]
     experimental = experimental_settings()["enabled"]
+    # RELION is used when "Use RELION" is on and RELION is installed here.
+    relion = await run_in_threadpool(relion_for_new_session)
 
     def start() -> dict[str, Any]:
         # File writes and the process start stay off the event loop.
+        config = {
+            "manifest": manifest,
+            "agent": agent_config,
+            "processing_guide": guide,
+            "spending_limit_usd": defaults()["spending_limit_usd"],
+            # A session keeps the experimental features it started with, so a resumed run behaves the same.
+            "experimental": experimental,
+        }
+        if relion:
+            # The same for RELION: its setup command, work folder, and GPUs stay as they were at the start.
+            config["relion"] = relion
         session = store.create_session(
             project_id=project["id"],
             kind="reconstruction",
             title=title,
-            config={
-                "manifest": manifest,
-                "agent": agent_config,
-                "processing_guide": guide,
-                "spending_limit_usd": defaults()["spending_limit_usd"],
-                # A session keeps the experimental features it started with, so a resumed run behaves the same.
-                "experimental": experimental,
-            },
+            config=config,
             status="starting",
         )
         dirs = file_roots.ensure_project_dirs(project["slug"])
@@ -186,7 +193,7 @@ async def create_reconstruction_session(project_id: str, request: Request) -> di
                 cwd=session_dir,
                 manifest_path=manifest_path,
                 config_path=config_path,
-                env=driver_env("reconstruction", guide=guide, web_tools=experimental),
+                env=driver_env("reconstruction", guide=guide, web_tools=experimental, relion=config.get("relion")),
             )
         except Exception as exc:
             _start_failed(session["id"], exc)
@@ -220,6 +227,9 @@ async def import_reconstruction_session(project_id: str, request: Request) -> di
         "workspace_uid": harness.get("workspace_uid"),
         "experimental": experimental_settings()["enabled"],
     }
+    relion = await run_in_threadpool(relion_for_new_session)
+    if relion:
+        config["relion"] = relion
     # The harness does not record its guide; the caller may say which one the run used.
     guide = str(body.get("processing_guide") or "").strip().lower()
     if guide:
@@ -393,7 +403,9 @@ def _ensure_reconstruction_process(session: dict[str, Any]) -> None:
             session["id"],
             cwd=session_dir,
             resume_harness_id=harness_id,
-            env=driver_env("reconstruction", guide=guide, web_tools=bool(config.get("experimental"))),
+            env=driver_env(
+                "reconstruction", guide=guide, web_tools=bool(config.get("experimental")), relion=config.get("relion")
+            ),
         )
     except Exception as exc:
         _start_failed(session["id"], exc)

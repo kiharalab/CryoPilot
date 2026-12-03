@@ -70,7 +70,8 @@ export const api = {
   //   openai:{configured, source}, anthropic and gemini the same, cryosparc:{url, email, password_set, verified_at},
   //   cryozeta:{base_url, username, password_set, verified_at}, processing_guide,
   //   remember_credentials, defaults:{reconstruction_model, reconstruction_effort,
-  //   modeling_model, modeling_effort, modeling_max_turns}, modeling_tools}
+  //   modeling_model, modeling_effort, modeling_max_turns}, modeling_tools,
+  //   experimental:{enabled}, relion:{enabled, setup, workdir, gpus:[n]}}
   setup: () => request('/api/setup'),
   // Update payload: {current, latest, size, releases:[{version, date, notes}], new_releases, blocker,
   //   agents_running, install:{state:'idle'|'downloading'|'checking'|'ready'|'failed', version, done, total, error},
@@ -84,7 +85,8 @@ export const api = {
   completeSetup: () => request('/api/setup/complete', { method: 'POST' }),
   // body: {openai:{api_key}|{clear:true}, cryosparc:{url,email,password,clear_password},
   //        cryozeta:{base_url,username,password,clear_password,mode:'server'|'local',local_path,local_gpus:[n],msa_server}, processing_guide,
-  //        remember_credentials, defaults:{...}} -> setup payload
+  //        remember_credentials, defaults:{...}, experimental:{enabled},
+  //        relion:{enabled, setup, workdir, gpus:[n] or '0,1'}} -> setup payload
   // Sends a test alert to each destination set in Settings: {results:[{channel, ok, error?}], alerts}
   testAlerts: () => request('/api/settings/alerts/test', { method: 'POST' }),
   saveSettings: (body) => request('/api/settings', { method: 'PUT', body }),
@@ -96,6 +98,9 @@ export const api = {
   // Checks a CryoZeta folder (the saved one without a path): {ok, path, problems:[...], environments, pixi, gpus:[{index,name,memory_mb,used_mb}]}
   checkLocalCryozeta: (path) => request('/api/settings/cryozeta/local/check', { method: 'POST', body: path == null ? {} : { path } }),
   checkRemoteCryozeta: () => request('/api/settings/cryozeta/remote/check', { method: 'POST', body: {} }),
+  // Checks RELION with this setup command (the saved one without it):
+  //   {ok, version, programs:{name: path|null}, missing:[name], blush, mpi, gpus:[{index,name,memory_total_mb,memory_free_mb}], error}
+  checkRelion: (setup) => request('/api/settings/relion/check', { method: 'POST', body: setup == null ? {} : { setup } }),
   refreshModelingTools: () => request('/api/settings/modeling-tools/refresh', { method: 'POST' }),
   guides: () => request('/api/guides'), // {guides:[{id,label,title,description,sections,available}], selected, default}
   guide: (id) => request(`/api/guides/${enc(id)}`), // {id,label,path,markdown}

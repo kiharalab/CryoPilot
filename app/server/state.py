@@ -14,7 +14,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from . import alerts, cryozeta_bridge, guides, pricing
+from . import alerts, cryozeta_bridge, guides, pricing, relion_bridge
 from .config import (
     APP_DB_PATH,
     DEFAULT_MODELING_MODEL,
@@ -57,6 +57,10 @@ RECONSTRUCTION_SUPPORTED = SYSTEM == "Linux" or os.environ.get("CRYOPILOT_ALLOW_
 
 
 # ---------------------------------------------------------------- helpers
+# Seconds for the RELION check when a session starts.
+RELION_CHECK_TIMEOUT = 60
+
+
 def api_error(status: int, message: str, **extra: Any) -> HTTPException:
     return HTTPException(status_code=status, detail={"message": message, **extra})
 
@@ -94,6 +98,45 @@ def experimental_settings() -> dict[str, Any]:
 
     saved = store.get_setting("experimental", {}) or {}
     return {"enabled": bool(saved.get("enabled"))}
+
+
+def relion_settings() -> dict[str, Any]:
+    """RELION for the reconstruction agent. "Use RELION" is on until the user
+    turns it off. With it on, a reconstruction session that starts on a computer
+    with RELION can run RELION jobs (reconstruction_agent/relion_runner.py) with
+    this setup command, work folder, and GPUs. Only the saved values are read
+    here; ``relion_for_new_session`` and Settings run the installation check."""
+
+    saved = store.get_setting("relion", {}) or {}
+    return {
+        "enabled": bool(saved.get("enabled", True)),
+        "setup": str(saved.get("setup") or ""),
+        "workdir": str(saved.get("workdir") or ""),
+        "gpus": list(saved.get("gpus") or []),
+    }
+
+
+def relion_for_new_session() -> dict[str, Any] | None:
+    """The RELION setting that a new reconstruction session records, or None
+    when the session runs without RELION: "Use RELION" is off, or RELION is not
+    installed here. A saved setup command that does not give RELION is a fault
+    in the setting, so it stops the start with a message. It runs a login
+    shell: call it off the event loop."""
+
+    relion = relion_settings()
+    if not relion["enabled"]:
+        return None
+    check = relion_bridge.check_installation(relion["setup"], timeout=RELION_CHECK_TIMEOUT)
+    if check["ok"]:
+        return relion
+    if relion["setup"]:
+        raise api_error(
+            400,
+            f"The RELION setup command in Settings did not give RELION. {check['error']} "
+            "Correct the command, or turn off Use RELION.",
+            setup="relion",
+        )
+    return None
 
 
 def processing_guide() -> str:
@@ -211,10 +254,12 @@ def cryozeta_credentials() -> tuple[str, str, str]:
     return settings["base_url"], settings["username"], password
 
 
-def driver_env(agent: str, *, guide: str | None = None, web_tools: bool = False) -> dict[str, str]:
+def driver_env(
+    agent: str, *, guide: str | None = None, web_tools: bool = False, relion: dict[str, Any] | None = None
+) -> dict[str, str]:
     """Environment handed to an agent process: the API keys and the account
     that agent uses (CryoSPARC for reconstruction, CryoZeta for modeling).
-    Empty values are not exported."""
+    ``relion`` is a session's own RELION setting. Empty values are not exported."""
 
     env = {"OPENAI_API_KEY": openai_key(), "ANTHROPIC_API_KEY": anthropic_key(), "GEMINI_API_KEY": gemini_key()}
     if agent == "reconstruction":
@@ -253,6 +298,14 @@ def driver_env(agent: str, *, guide: str | None = None, web_tools: bool = False)
     if agent == "reconstruction":
         # Set either way, so a value exported where the server started cannot turn it on.
         env["CRYOPILOT_WEB_TOOLS"] = "1" if web_tools else "0"
+        # The same for RELION. Its other three names are dropped from the
+        # inherited environment (processes.MANAGED_ENV), so an empty value here stays empty.
+        use_relion = bool(relion and relion.get("enabled"))
+        relion = relion if use_relion else {}
+        env[relion_bridge.ENV_FLAG] = "1" if use_relion else "0"
+        env[relion_bridge.ENV_SETUP] = str(relion.get("setup") or "")
+        env[relion_bridge.ENV_DIR] = str(relion.get("workdir") or "")
+        env[relion_bridge.ENV_GPUS] = ",".join(str(gpu) for gpu in relion.get("gpus") or [])
     return env
 
 

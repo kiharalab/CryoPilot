@@ -638,7 +638,9 @@ export function NewReconstruction() {
             </SetupNotice>
           ))}
           {submitError?.setup && !missingSetup.includes(submitError.setup) ? (
-            <SetupNotice settingsSection="accounts">{setupMessage(submitError.setup, submitError.message)}</SetupNotice>
+            <SetupNotice settingsSection={submitError.setup === 'relion' ? 'reconstruction' : 'accounts'}>
+              {setupMessage(submitError.setup, submitError.message)}
+            </SetupNotice>
           ) : submitError && !submitError.setup ? (
             <InlineError>{submitError.message}</InlineError>
           ) : null}

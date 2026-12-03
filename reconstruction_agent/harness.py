@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import Literal
 
 import llm_client
+import relion_repl
+import relion_runner
 import web_tools
 from cryosparc_repl import (
     CRYOSPARC_HELP,
@@ -514,6 +516,10 @@ WEB_TOOLS_ENABLED = web_tools.enabled(os.environ)
 if WEB_TOOLS_ENABLED:
     TOOLS = [*TOOLS, *web_tools.TOOL_SCHEMAS]
 
+# RELION beside CryoSPARC, when the app turns it on for this session.
+RELION_ENABLED = relion_runner.enabled(os.environ)
+RELION_INSTRUCTIONS = f"\n\n{relion_repl.RELION_HELP}" if RELION_ENABLED else ""
+
 
 RLM_INSTRUCTIONS = """
 Recursive delegation is available inside the persistent Python environment as
@@ -571,7 +577,7 @@ Prefer `cryoem_guide_search(...)` and `cryoem_guide_section(...)` over dumping `
 Before the first job of each stage (for example exposure curation, particle picking, 2D classification, ab initio reconstruction, refinement, heterogeneity analysis, or CTF and motion refinement), read the guide section for that stage.
 
 You have access to the following tools within the REPL:
-{CRYOSPARC_HELP}
+{CRYOSPARC_HELP}{RELION_INSTRUCTIONS}
 
 {RLM_INSTRUCTIONS}
 """
@@ -2854,6 +2860,8 @@ def ensure_session_scope(csw, store, session_id):
     )
     store.update_manifest(session_id, bound_manifest)
     python_globals["csw"] = csw
+    if RELION_ENABLED:
+        python_globals["rln"] = relion_repl.connect_relion(csw, os.environ, session_id=session_id)
     session_runtime["bound_csw"] = csw
     session_runtime["bound_scope"] = (
         str(session.project_uid),

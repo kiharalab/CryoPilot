@@ -12,6 +12,11 @@ export function formatBytes(bytes) {
   return `${value >= 100 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`
 }
 
+/** GPU memory, which nvidia-smi reports in megabytes. */
+export function gigabytes(megabytes) {
+  return `${Math.round(megabytes / 1024)} GB`
+}
+
 /** Accepts ISO strings or Unix seconds. */
 export function toDate(value) {
   if (value === null || value === undefined || value === '') return null

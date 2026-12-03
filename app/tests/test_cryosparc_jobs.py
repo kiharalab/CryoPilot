@@ -382,6 +382,64 @@ def test_parse_cryosparc_v4_layout():
     assert job["volumes"][0]["psize_A"] == 0.83
 
 
+@pytest.mark.parametrize("named_dtype", [False, True])
+def test_parse_external_job_keeps_its_maps(named_dtype):
+    # A RELION result comes back as an External job (type "snowflake") with one .cs file for
+    # the whole output. cryosparc-tools gives a slot written as a plain name that name as its dtype.
+    slots = ["map", "map_half_A", "map_half_B", "mask_refine"]
+    doc = {
+        "uid": "J40",
+        "project_uid": "P61",
+        "workspace_uids": ["W1"],
+        "spec": {
+            "type": "snowflake",
+            "outputs": {
+                "volume": {
+                    "type": "volume",
+                    "title": "RELION Blush refinement",
+                    "results": [
+                        {"name": slot, "dtype": slot if named_dtype else "blob", "versions": [0], "metafiles": ["J40/volume.cs"], "passthrough": False}
+                        for slot in slots
+                    ],
+                },
+                "particles": {
+                    "type": "particle",
+                    "results": [{"name": "alignments3D", "dtype": "alignments3D", "versions": [0], "metafiles": ["J40/particles.cs"], "passthrough": False}],
+                },
+            },
+        },
+        "title": "RELION Refine3D/job004",
+        "status": "completed",
+        "parents": ["J29"],
+    }
+    job = cryosparc_jobs.parse_job(doc)
+    assert job["type"] == "snowflake" and job["type_title"] == "External Job"
+    assert [volume["name"] for volume in job["volumes"]] == slots
+    assert [volume["kind"] for volume in job["volumes"]] == ["map", "half_map", "half_map", "mask"]
+    assert [volume["label"] for volume in job["volumes"]] == ["Map", "Half map A", "Half map B", "Mask (refinement)"]
+    assert {volume["metafile"] for volume in job["volumes"]} == {"J40/volume.cs"}
+
+    v4 = {
+        "uid": "J40",
+        "job_type": "snowflake",
+        "output_result_groups": [{"type": "volume", "name": "volume", "title": "RELION Blush refinement"}],
+        "output_results": [
+            {"group_name": "volume", "name": slot, "type": f"volume.{slot if named_dtype else 'blob'}", "metafiles": ["J40/volume.cs"], "versions": [0]}
+            for slot in slots
+        ],
+    }
+    assert [volume["name"] for volume in cryosparc_jobs.parse_job(v4)["volumes"]] == slots
+
+
+def test_other_job_types_still_list_only_map_results():
+    doc = fixture_doc("J29")
+    doc["spec"]["outputs"]["volume"]["results"].append(
+        {"name": "symmetry", "dtype": "symmetry", "versions": [9], "metafiles": ["J29/J29_009_volume_symmetry.cs"], "passthrough": False}
+    )
+    assert "symmetry" not in [volume["name"] for volume in cryosparc_jobs.parse_job(doc)["volumes"]]
+    assert cryosparc_jobs.job_type_title("some_new_job") == "Some new job"
+
+
 # ------------------------------------------------------------- job listing
 def test_jobs_from_the_project_folder(env):
     response = get(env, f"/api/sessions/{env.session['id']}/cryosparc/jobs")

@@ -6,11 +6,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { CircleCheck, CircleX, RefreshCw } from 'lucide-react'
 import { api } from '../../lib/api'
-import { cx } from '../../lib/cx'
 import { useApp } from '../../store/app'
 import { Button, Input, Segmented } from '../../components/ui'
-import { SettingsGroup, SettingsRow, useSaveSettings } from './controls'
+import { SettingsGroup, SettingsRow, useCommittedText, useSaveSettings } from './controls'
 import { CryoZetaSetupGuide } from './CryoZetaSetupGuide'
+import { GpuPicker } from './GpuPicker'
 
 const DEFAULT_MSA_SERVER = 'https://api.colabfold.com'
 const DEFAULT_WORKDIR = '~/.cryopilot/cryozeta_remote'
@@ -34,35 +34,9 @@ const MODE_TEXT = {
   ],
 }
 
-function gigabytes(megabytes) {
-  return `${Math.round(megabytes / 1024)} GB`
-}
-
 function updateCryozeta(fields) {
   const current = useApp.getState().setup
   if (current?.cryozeta) useApp.getState().setSetup({ ...current, cryozeta: { ...current.cryozeta, ...fields } })
-}
-
-/** A text setting saved when the field loses focus or Enter is pressed. */
-function useCommittedText(saved, fallback, onCommit) {
-  const [value, setValue] = useState(saved || fallback)
-  useEffect(() => setValue(saved || fallback), [saved, fallback])
-  const commit = () => {
-    const next = value.trim()
-    if (next === (saved || fallback)) return
-    onCommit(next, () => setValue(saved || fallback))
-  }
-  const props = {
-    value,
-    onChange: (event) => setValue(event.target.value),
-    onBlur: commit,
-    onKeyDown: (event) => {
-      if (event.key === 'Enter') event.currentTarget.blur()
-    },
-    spellCheck: false,
-    autoComplete: 'off',
-  }
-  return props
 }
 
 function CheckResult({ result, readyText, error }) {
@@ -88,39 +62,6 @@ function CheckResult({ result, readyText, error }) {
       ) : null}
       {error ? <p className="text-sm text-danger">{error}</p> : null}
     </>
-  )
-}
-
-function GpuPicker({ gpus, allowed, onChange, checking, where }) {
-  if (gpus == null) {
-    return <p className="text-sm text-muted">{checking ? 'Looking for GPUs…' : 'Click Check to list the GPUs.'}</p>
-  }
-  if (gpus.length === 0) return <p className="text-sm text-muted">nvidia-smi found no NVIDIA GPU {where}.</p>
-  const toggle = (index) =>
-    onChange(allowed.includes(index) ? allowed.filter((gpu) => gpu !== index) : [...allowed, index].sort((a, b) => a - b))
-  return (
-    <div className="flex flex-wrap gap-2" role="group" aria-label="GPUs CryoZeta may use">
-      {gpus.map((gpu) => {
-        const selected = allowed.includes(gpu.index)
-        return (
-          <button
-            key={gpu.index}
-            type="button"
-            aria-pressed={selected}
-            onClick={() => toggle(gpu.index)}
-            className={cx(
-              'rounded-lg border px-3 py-1.5 text-left text-sm transition-colors',
-              selected ? 'border-accent bg-accent-soft text-fg' : 'border-line text-muted hover:border-line-strong hover:text-fg',
-            )}
-          >
-            <span className="font-medium text-fg">GPU {gpu.index}</span> · {gpu.name} ·{' '}
-            {gpu.memory_mb == null
-              ? 'shares the system memory'
-              : `${gigabytes(gpu.memory_mb - gpu.used_mb)} free of ${gigabytes(gpu.memory_mb)}${gpu.unified ? ', shared with the CPU' : ''}`}
-          </button>
-        )
-      })}
-    </div>
   )
 }
 
@@ -174,6 +115,7 @@ function LocalSettings({ cryozeta, save }) {
 
       <SettingsRow title="GPUs CryoZeta may use" description="With none chosen, any GPU can be used." details={GPU_DETAILS} stacked>
         <GpuPicker
+          label="GPUs CryoZeta may use"
           gpus={gpus}
           allowed={cryozeta.local_gpus || []}
           onChange={(next) => save({ cryozeta: { local_gpus: next } }).catch(() => {})}
@@ -260,6 +202,7 @@ function RemoteSettings({ cryozeta, save }) {
 
       <SettingsRow title="GPUs CryoZeta may use" description="With none chosen, any GPU there can be used." details={GPU_DETAILS} stacked>
         <GpuPicker
+          label="GPUs CryoZeta may use"
           gpus={result?.connected ? result.gpus || [] : null}
           allowed={cryozeta.remote_gpus || []}
           onChange={(next) => save({ cryozeta: { remote_gpus: next } }).catch(() => {})}

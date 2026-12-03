@@ -36,3 +36,20 @@ def _private_modeling_workspaces(monkeypatch, tmp_path_factory):
     sandbox = tmp_path_factory.mktemp("modeling-sandbox")
     monkeypatch.setattr(files, "MODELING_SANDBOX_ROOT", sandbox)
     monkeypatch.setattr(files, "MODELING_WORKSPACES_DIR", sandbox / "workspaces")
+
+
+@pytest.fixture(autouse=True)
+def _no_relion_on_this_computer(monkeypatch):
+    """A session start checks for RELION in a login shell. Tests get a fixed
+    answer, RELION not found, so they do not depend on the computer; a test
+    that needs RELION sets its own answer."""
+
+    from app.server import relion_bridge
+
+    def check_installation(setup="", timeout=120):
+        missing = ["relion_refine"]
+        return {"ok": False, "version": None, "programs": {}, "missing": missing, "blush": False, "mpi": False, "gpus": [],
+                "error": f"RELION was not found {'after the setup command' if setup else 'on PATH'}: relion_refine missing."}
+
+    monkeypatch.setattr(relion_bridge, "check_installation", check_installation)
+

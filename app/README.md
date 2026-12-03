@@ -181,6 +181,31 @@ result is marked as untrusted web content, and `web_fetch` refuses addresses tha
 computer or a private network, also after a redirect, so a page cannot steer the agent to CryoSPARC or
 other lab services. The run report lists the feature under Software.
 
+### RELION
+
+Settings > Reconstruction > RELION lets the reconstruction agent run RELION jobs beside CryoSPARC: Blush
+refinement, 3D classification without alignment, Bayesian polishing, CTF refinement, and multi-body
+refinement (`reconstruction_agent/relion_runner.py`). When RELION is on for a session, the agent's
+instructions also hold the RELION guide (`RELION_HELP` in `reconstruction_agent/relion_repl.py`): the
+`rln` methods, and when and how to use each RELION strategy. Results come back to the CryoSPARC project
+as jobs: External jobs and import jobs, which the job list and the map viewer show like any other job.
+The app reads a map only from inside the CryoSPARC project folder, so the files that those jobs record
+must be there.
+
+The setting (`relion`) has a switch that is on by default, a setup command that runs before each RELION
+program (for example `module load relion/5.1.1`; empty when RELION is on `PATH`), a work folder (empty
+means a `relion` folder inside each CryoSPARC project), and the GPUs RELION may use (the same picker as
+for CryoZeta; with none chosen, all). **Check** (`POST /api/settings/relion/check`) runs
+`relion_runner.check_installation` in a login shell with the command in the field, saved or not, and
+shows the RELION version and whether Blush and MPI are available; its GPU list, with the free memory of
+each, fills the picker. A new session runs the same check (`state.relion_for_new_session`): when the
+switch is on and RELION is found, the session records the setting in its config (`relion`) and keeps it
+when it resumes. On a computer without RELION the session runs without it. A saved setup command that
+does not give RELION stops the start with a message. The server passes `CRYOPILOT_RELION=1` or `0` to the
+driver with `CRYOPILOT_RELION_SETUP`, `CRYOPILOT_RELION_DIR`, and `CRYOPILOT_RELION_GPUS`, and drops
+those three names from the environment the driver inherits, so a value exported in the server's
+environment cannot turn RELION on or change it. The run report lists RELION under Software.
+
 ## Maps from CryoSPARC
 
 The **Maps** tab lists the jobs of a reconstruction session's CryoSPARC workspace with their maps and

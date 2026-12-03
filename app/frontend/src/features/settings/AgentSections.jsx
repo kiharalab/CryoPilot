@@ -1,6 +1,6 @@
 // Settings > Reconstruction and Settings > Modeling: the processing guide,
-// each agent's default model and reasoning effort, the modeling agent's turn
-// limit, and its toolchain.
+// each agent's default model and reasoning effort, RELION for the reconstruction
+// agent, the modeling agent's turn limit, and its toolchain.
 import { useEffect, useState } from 'react'
 import { useApp } from '../../store/app'
 import { Input } from '../../components/ui'
@@ -9,6 +9,7 @@ import { fallbackEffort, supportsEffort } from '../setup/services'
 import { EffortPicker, ModelInput, SettingsGroup, SettingsRow, useSaveSettings } from './controls'
 import { GuidePicker } from './GuidePicker'
 import { CryoZetaSettings } from './CryoZetaSettings'
+import { RelionSettings } from './RelionSettings'
 import { ToolchainStatus } from './ToolchainStatus'
 
 const MAX_TURNS_LIMIT = 5000
@@ -86,6 +87,8 @@ export function ReconstructionSection() {
           />
         </SettingsRow>
       </SettingsGroup>
+
+      <RelionSettings />
     </>
   )
 }

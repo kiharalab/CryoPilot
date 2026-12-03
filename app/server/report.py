@@ -440,6 +440,10 @@ def _reconstruction_report(session: dict[str, Any]) -> dict[str, Any]:
         software_rows.append(["Processing guide", guides.GUIDE_LABELS.get(guide, guide)])
     if config.get("experimental"):
         software_rows.append(["Experimental features", "web search and page reading"])
+    relion = config.get("relion") if isinstance(config.get("relion"), dict) else {}
+    if relion.get("enabled"):
+        setup = str(relion.get("setup") or "").strip()
+        software_rows.append(["RELION", "available to the agent" + (f", set up with `{setup}`" if setup else "")])
     if gpus:
         software_rows.append(["GPU", ", ".join(gpus)])
     lines += ["", "## Software", "", _table(["Item", "Version"], software_rows)]

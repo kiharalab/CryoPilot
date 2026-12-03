@@ -109,7 +109,10 @@ JOB_TYPE_TITLES = {
     "flex_train": "3D Flex Training",
     "flex_highres": "3D Flex Reconstruction",
     "flex_generate": "3D Flex Generator",
+    # A job made from outside CryoSPARC with cryosparc-tools, such as a RELION result.
+    "snowflake": "External Job",
 }
+EXTERNAL_JOB_TYPE = "snowflake"
 
 # Post-processing jobs report no resolution of their own; they show the
 # resolution of the refinement they were run on.
@@ -289,6 +292,9 @@ def parse_job(doc: dict[str, Any]) -> dict[str, Any]:
     job_uid = str(doc.get("uid") or "")
     spec = doc.get("spec") if isinstance(doc.get("spec"), dict) else {}
     job_type = str(spec.get("type") or doc.get("job_type") or "")
+    # An External job names its own slots. cryosparc-tools gives a slot written as a
+    # plain name ("map") that name as its dtype, so the dtype does not say what is a map.
+    any_dtype = job_type == EXTERNAL_JOB_TYPE
     volumes_found: list[dict[str, Any]] = []
     order: dict[int, tuple[int, int]] = {}
     resolutions: list[float] = []
@@ -303,7 +309,10 @@ def parse_job(doc: dict[str, Any]) -> dict[str, Any]:
         results = [
             result
             for result in group["results"]
-            if result["name"] and result["metafiles"] and not result["passthrough"] and result["dtype"] in ("blob", "volume", "")
+            if result["name"]
+            and result["metafiles"]
+            and not result["passthrough"]
+            and (any_dtype or result["dtype"] in ("blob", "volume", ""))
         ]
         has_sharp = any(result["name"] == "map_sharp" for result in results)
         for result in results:

@@ -13,7 +13,7 @@ import openai
 from fastapi import APIRouter, Request
 
 from ..version import VERSION
-from . import alerts, cryosparc_bridge, cryozeta_bridge, guides, modeling_toolchain, pricing, updates
+from . import alerts, cryosparc_bridge, cryozeta_bridge, guides, modeling_toolchain, pricing, relion_bridge, updates
 from . import manifests  # noqa: F401  puts the reconstruction agent's modules on the import path
 import llm_client  # noqa: E402
 from .config import HARNESS_SESSION_DB, MODELING_PYTHON, REPO_ROOT
@@ -38,6 +38,7 @@ from .state import (
     parse_spending_limit,
     processes,
     processing_guide,
+    relion_settings,
     store,
 )
 
@@ -88,6 +89,7 @@ def setup_view() -> dict[str, Any]:
         "modeling_tools": modeling_toolchain.status(),
         "alerts": alerts_view(),
         "experimental": experimental_settings(),
+        "relion": relion_settings(),
         "prices_as_of": pricing.PRICES_AS_OF,
     }
 
@@ -316,6 +318,22 @@ async def put_settings(request: Request) -> dict[str, Any]:
     if isinstance(body.get("experimental"), dict) and "enabled" in body["experimental"]:
         store.set_setting("experimental", {"enabled": bool(body["experimental"]["enabled"])})
 
+    if isinstance(body.get("relion"), dict):
+        relion = body["relion"]
+        saved = store.get_setting("relion", {}) or {}
+        try:
+            if "enabled" in relion:
+                saved["enabled"] = bool(relion["enabled"])
+            if "setup" in relion:
+                saved["setup"] = relion_bridge.validate_setup(relion["setup"])
+            if "workdir" in relion:
+                saved["workdir"] = relion_bridge.validate_workdir(relion["workdir"])
+            if "gpus" in relion:
+                saved["gpus"] = relion_bridge.parse_gpu_list(relion["gpus"])
+        except (TypeError, ValueError) as exc:
+            raise api_error(400, str(exc) if isinstance(exc, ValueError) else "Choose GPUs by their numbers, for example 0,1.")
+        store.set_setting("relion", saved)
+
     if isinstance(body.get("alerts"), dict):
         try:
             changed = alerts.apply_changes(store.get_setting("alerts", {}) or {}, body["alerts"], credentials.set)
@@ -431,6 +449,25 @@ async def check_remote_cryozeta() -> dict[str, Any]:
     current["remote_check"] = {**result, "for": [host, path, python, setup], "checked_at": int(time.time())}
     store.set_setting("cryozeta", current)
     return current["remote_check"]
+
+
+@router.post("/api/settings/relion/check")
+async def check_relion(request: Request) -> dict[str, Any]:
+    """Check a RELION installation (with the saved setup command unless the body gives
+    another) and list the GPUs. It runs a login shell, so it can take some seconds."""
+
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    setup = body.get("setup") if isinstance(body, dict) else None
+    if setup is None:
+        setup = relion_settings()["setup"]
+    try:
+        setup = relion_bridge.validate_setup(setup)
+    except ValueError as exc:
+        raise api_error(400, str(exc))
+    return await asyncio.to_thread(relion_bridge.check_installation, setup)
 
 
 @router.post("/api/settings/cryozeta/test")
