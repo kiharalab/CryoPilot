@@ -63,13 +63,13 @@ The compiled binary runs on Linux x86_64 with glibc 2.28 or newer (RHEL, Rocky, 
 
 CryoPilot has been tested on:
 
-- Linux (both agents): Ubuntu 26.04.1 LTS (kernel 7.0, glibc 2.43), 48 CPU cores, 247 GB RAM, with CryoSPARC v5.0.2 installed on the same machine and two NVIDIA RTX PRO 6000 Blackwell GPUs.
+- Linux (both agents): Ubuntu 26.04.1 LTS (kernel 7.0, glibc 2.43), 48 CPU cores, 247 GB RAM, with CryoSPARC v5.0.2 and later v5.1.2 installed on the same machine and two NVIDIA RTX PRO 6000 Blackwell GPUs.
 - macOS (modeling agent): 26.6.2 on Apple M3 Max (arm64), 64 GB RAM.
 
 ### Accounts and services
 
 - An API key from **OpenAI** (`OPENAI_API_KEY`), **Anthropic** (`ANTHROPIC_API_KEY`), or **Google** (`GEMINI_API_KEY`, for Gemini 4 models). On OpenAI, both agents use GPT-5.5 by default, at the `xhigh` reasoning setting for the reconstruction agent and `high` for the modeling agent, as in the paper. On Anthropic, the web application starts both agents on `claude-sonnet-5-5`, and on Google on `gemini-4-neon`. You can choose any other model from these providers (see [Instructions for use](#instructions-for-use)).
-- A **CryoSPARC v5.0.x** instance and user account, for the reconstruction agent.
+- A **CryoSPARC v5.0.x or v5.1.x** instance and user account, for the reconstruction agent. For an installation from source, install the cryosparc-tools release with the same minor version as your CryoSPARC (5.0 or 5.1). The packaged program has cryosparc-tools 5.0.2, which works with both.
 - A **CryoZeta** account on the Kihara Lab EM server (<https://em.kiharalab.org>), for model building by the modeling agent. Alternatively, a [CryoZeta](https://github.com/kiharalab/CryoZeta) installation with an NVIDIA GPU of 32 GB or more, on the same computer or on another one that CryoPilot reaches over SSH with a key; choose it in **Settings > Modeling**, where **Setup guide** walks through installing CryoZeta and setting up the SSH key. Its MSAs come from a ColabFold MMseqs2 server.
 
 ### Python dependencies
@@ -80,7 +80,7 @@ The reconstruction agent and web server use Python 3.11 (tested 3.11.9 and 3.11.
 openai>=2.0.0           # tested 2.43.0
 anthropic>=2.3          # tested 2.3.0
 pillow>=11
-cryosparc-tools>=5.0,<5.1   # tested 5.0.2 and 5.0.3
+cryosparc-tools>=5.0,<5.2   # the minor version of your CryoSPARC; tested 5.0.2, 5.0.3, and 5.1.0
 matplotlib>=3.8.0
 mrcfile>=1.5.0
 numpy>=1.26.0

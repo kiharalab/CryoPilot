@@ -3,6 +3,11 @@
 What changed in each CryoPilot release. The website and the app show these notes
 as plain text, so write them for the people who use CryoPilot, without Markdown.
 
+## 0.5.1 - 2026-12-04
+
+- Fixed: CryoPilot could not connect to CryoSPARC 5.1 when a project had the import status "accepted", which CryoSPARC gives to a project that was imported with Force Import. The connection test, the project list, and new sessions failed with a validation error. CryoPilot now reads such projects. It also accepts other new values that a newer CryoSPARC sends, so one new value does not stop a session.
+- Fixed: for a project with an import job made in CryoSPARC 5.1, CryoPilot could not read the job list from CryoSPARC. It read the jobs from the project folder and showed a warning, or it showed an error when the project folder was not on the same computer.
+
 ## 0.5.0 - 2026-12-03
 
 - New: the reconstruction agent can run RELION jobs beside CryoSPARC: Blush refinement, 3D classification without alignment, multi-body refinement, CTF refinement, and Bayesian polishing. The project stays in CryoSPARC. The agent sends particles and maps to RELION, and the results come back to the CryoSPARC project as jobs. "Use RELION" in Settings > Reconstruction is on by default, and a session uses RELION only when it is found on the computer where CryoSPARC runs. The same section has an optional setup command, for example a module load line, and the GPUs that RELION may use.

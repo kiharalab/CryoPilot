@@ -15,10 +15,16 @@ wait for its own connection timeout.
 from __future__ import annotations
 
 import hashlib
+import sys
 import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, TypeVar
+
+from .config import RECONSTRUCTION_AGENT_ROOT
+
+if str(RECONSTRUCTION_AGENT_ROOT) not in sys.path:
+    sys.path.insert(0, str(RECONSTRUCTION_AGENT_ROOT))
 
 T = TypeVar("T")
 Credentials = tuple[str, str, str]
@@ -46,7 +52,10 @@ def _key(url: str, email: str, password: str) -> Key:
 def _connect(url: str, email: str, password: str):
     import httpx
     from cryosparc.tools import CryoSPARC
+    from cryosparc_compat import accept_new_values
 
+    # The same guard as in the agent's process: see cryosparc_compat.
+    accept_new_values()
     # A host that drops packets fails within the connect timeout; reads keep the long limit.
     timeout = httpx.Timeout(READ_TIMEOUT_S, connect=CONNECT_TIMEOUT_S)
     return CryoSPARC(url.rstrip("/"), email=email, password=password, timeout=timeout)
@@ -139,18 +148,30 @@ def project_directory(credentials: Credentials, project_uid: str) -> str:
     return _call(credentials, lambda client: str(client.find_project(project_uid).dir))
 
 
+def _document(model: Any) -> dict[str, Any]:
+    """A job model as JSON-style values: times as ISO text, bytes as base64 text, no NaN or infinity.
+
+    CryoSPARC 5.1 keeps the signatures of imported files in an import job as bytes.
+    They are not valid text, so the JSON mode of the model fails on such a job.
+    """
+
+    from pydantic_core import to_jsonable_python
+
+    return to_jsonable_python(model.model_dump(mode="python"), bytes_mode="base64", inf_nan_mode="null")
+
+
 def job_documents(credentials: Credentials, project_uid: str, workspace_uid: str | None) -> list[dict[str, Any]]:
     """Every job of a project (or one workspace) as plain JSON-style dicts."""
 
     def action(client: Any) -> list[dict[str, Any]]:
         jobs = client.find_jobs(project_uid, workspace_uid or None, order=-1)
-        return [job.model.model_dump(mode="json") for job in jobs]
+        return [_document(job.model) for job in jobs]
 
     return _call(credentials, action)
 
 
 def job_document(credentials: Credentials, project_uid: str, job_uid: str) -> dict[str, Any]:
-    return _call(credentials, lambda client: client.find_job(project_uid, job_uid).model.model_dump(mode="json"))
+    return _call(credentials, lambda client: _document(client.find_job(project_uid, job_uid).model))
 
 
 def dataset_field(credentials: Credentials, project_uid: str, path: str, field: str) -> Any:

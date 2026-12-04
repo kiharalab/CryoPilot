@@ -780,6 +780,56 @@ def test_bridge_client_has_a_short_connect_timeout(monkeypatch):
     assert seen["timeout"].connect == cryosparc_bridge.CONNECT_TIMEOUT_S and seen["timeout"].read == cryosparc_bridge.READ_TIMEOUT_S
 
 
+def test_bridge_reads_a_project_with_an_import_status_of_a_later_cryosparc(monkeypatch):
+    # The real decoder of cryosparc-tools reads the answer; the value is one that no version has.
+    import cryosparc.tools
+    from cryosparc import api
+    from cryosparc.models.project import Project
+
+    answer = [
+        {
+            "uid": "P7",
+            "uid_num": 7,
+            "project_dir": "/data/P7",
+            "owner_user_id": "user-1",
+            "title": "Forced import",
+            "size_last_updated": "2026-12-01T00:00:00Z",
+            "import_status": "status-the-app-server-met",
+        }
+    ]
+    with pytest.raises(ValueError, match="import_status"):
+        Project.model_validate(answer[0])
+
+    monkeypatch.setattr(cryosparc.tools, "CryoSPARC", lambda base_url, **kwargs: object())
+    cryosparc_bridge._connect("http://localhost:61000/", "agent@example.org", "pw")
+    schema = {"type": "array", "items": {"$ref": "#/components/schemas/Project"}}
+    with pytest.warns(UserWarning, match="status-the-app-server-met"):
+        projects = api._decode_json_response(answer, schema)
+    assert [project.import_status for project in projects] == ["status-the-app-server-met"]
+
+
+def test_bridge_reads_a_job_that_holds_bytes(monkeypatch):
+    # An import job of CryoSPARC 5.1 has the signatures of its files as bytes that are not text.
+    signatures = bytes(range(160, 256))
+    created = datetime(2026, 12, 2, 10, 0, tzinfo=timezone.utc)
+    doc = {
+        "uid": "J1",
+        "created_at": created,
+        "spec": {"type": "import_movies", "outputs": {"imported_movies": {"summary": {"import_sig": {"signatures": signatures}}}}},
+        "resources_needed": {"gpu_hours": float("nan"), "limit": float("inf")},
+    }
+    job = SimpleNamespace(model=SimpleNamespace(model_dump=lambda mode="python": copy.deepcopy(doc)))
+    client = SimpleNamespace(find_jobs=lambda *args, **kwargs: [job], find_job=lambda *args: job)
+    monkeypatch.setattr(cryosparc_bridge, "_client", lambda *credentials: client)
+
+    documents = cryosparc_bridge.job_documents(CREDENTIALS, "P69", None)
+    assert documents == [cryosparc_bridge.job_document(CREDENTIALS, "P69", "J1")]
+    assert json.loads(json.dumps(documents, allow_nan=False)) == documents
+    assert documents[0]["created_at"] == "2026-12-02T10:00:00Z"
+    assert documents[0]["resources_needed"] == {"gpu_hours": None, "limit": None}
+    assert cryosparc_jobs.parse_job(documents[0])["uid"] == "J1"
+
+
 # ------------------------------------------------------------------ assets
 def test_assets_need_cryosparc_and_only_images_are_listed(env, monkeypatch):
     url = f"/api/sessions/{env.session['id']}/cryosparc/jobs/J29/assets"

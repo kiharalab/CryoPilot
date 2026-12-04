@@ -12,6 +12,10 @@ from typing import Any
 
 from cryosparc.tools import CryoSPARC
 
+from cryosparc_compat import accept_new_values
+
+accept_new_values()
+
 
 DEFAULT_URL = "http://localhost:61000"
 
