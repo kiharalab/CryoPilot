@@ -133,8 +133,9 @@ Conservative order for a new target (all on denoised, junk-masked micrographs un
 2. `Inspect Particle Picks` (Auto Cluster or NCC and power thresholds).
 3. Extract a Fourier-cropped early stack with junk rejection (Section 2.5).
 4. 2D classification.
-5. `Template Picker` with clean, data-derived 2D classes.
+5. `Template Picker` with clean, data-derived 2D classes that cover more than one view.
 6. Inspect the template picks, remove duplicates and re-extract.
+7. Run 2D classification on the template picks and confirm that the views in the templates are still present before you go to 3D.
 
 Blob picking:
 
@@ -151,6 +152,9 @@ Blob Picker Tuner:
 Template picking:
 
 - Use about 20–50 clean, diverse 2D classes as templates. More templates make picking slower without adding much.
+- Check view coverage before you pick the full dataset. Sort the candidate templates by view (for example top, side and oblique, or end-on and long). The set must contain at least two view types, unless the biology tells you that the particle has only one projection shape. Write down which classes give which view.
+- For templates, view coverage matters more than sharpness. Top views of rings and other symmetric particles align well and give sharp averages; side and oblique views often stay blurry and low in contrast in early 2D. Include blurry classes when they are the only examples of a view. The picker only rotates each template in the plane of the image, so a set of top views finds mostly top views.
+- If only one view type is clear in 2D, do not template pick the full dataset with that view. Make the first 3D reference from blob or Topaz picks (from tilted data first, if it exists), then make templates from that map with `Create Templates`. If the map is anisotropic, use a rebalanced map (Section 3.5).
 - Set `Particle diameter (A)` about 10–20% larger than the particle, and include a micelle or nanodisc if it dominates the particle's appearance.
 - Reduce `Min. separation dist (diameters)` (default 0.5) for crowded micrographs.
 - Avoid templates from external maps or models unless particles are clearly visible and the target is well characterised, because template bias is real.
@@ -160,6 +164,7 @@ Inspect Particle Picks with manual thresholds:
 - `Calibrate Pick score to CTF` and `Calibrate Power score to CTF` are on by default, so one threshold works across low- and high-defocus micrographs. Confirm the threshold on micrographs at both ends of the defocus range.
 - Low NCC usually removes empty ice. High power removes ice crystals, carbon edges, aggregates and strong contaminants that the junk mask missed.
 - Be careful with the low-power cut: side views and other low-contrast views can have about half the contrast of top views and are the first to be lost.
+- Be careful with the NCC cut too. Picks of a view that the templates do not match well have lower NCC scores. Do not set the NCC threshold from the scores of one view type. On a pilot of the template picks, compare the median NCC of the 2D classes of each view type, and set the threshold below the lowest of them.
 - For very dense template picks it is acceptable to skip Inspect Picks and curate in 3D instead.
 
 For Topaz, choose the downsampling so the particle shape is still visible; do not downsample until the particle is a dot.
@@ -799,7 +804,7 @@ Non-uniform regularisation needs more memory. If a job runs out of memory, lower
 | 3DVA modes uninterpretable | Mask covers micelle or box corners, wrong filter | Generous protein-only mask, high-pass ~20 Å, filter 5–10 Å |
 | 3D Flex maps barely move | Rigidity too high or capacity too low | Lower rigidity; more latent dims, hidden units or a finer mesh |
 | 3D Flex maps stretch helices | Rigidity too low or mesh wrong | Raise rigidity, segment the mesh, revise rigid and fused regions |
-| Preferred orientation persists | Views absent or over-pruned | Re-pick, curate in 3D, Rebalance Orientations and re-refine, templates from the rebalanced map, tilted data |
+| Preferred orientation persists | Views absent or over-pruned; templates of one view type; NCC or power cut set on one view type | Re-pick with templates that cover more views, or with Topaz or blobs, curate in 3D, Rebalance Orientations and re-refine, templates from the rebalanced map, tilted data |
 | FSC stays high to Nyquist | Over-cropped stack or duplicates | Re-extract larger; Remove Duplicate Particles |
 | Refined CTF lost after re-extraction | `Force re-extract CTFs from micrographs` on | Re-extract with it off |
 
