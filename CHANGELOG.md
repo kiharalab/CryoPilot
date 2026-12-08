@@ -3,6 +3,13 @@
 What changed in each CryoPilot release. The website and the app show these notes
 as plain text, so write them for the people who use CryoPilot, without Markdown.
 
+## 0.5.2 - 2026-12-08
+
+- New: more ways to look at maps and models in the workbench viewer. Open "More settings" on a layer. A map can show as a surface or a mesh, can show only the density within 1 to 8 Å of the visible models, and can have a second, see-through level for weak density. A model can show as cartoon, sticks, putty, spheres, or a surface. You can colour it by chain, DAQ score or B-factor, pLDDT, secondary structure, rainbow, residue, hydrophobicity, entity, or element, and you can show or hide single chains, ligands, and waters. The Slab button in the toolbar cuts the view to a slice in depth.
+- Changed: the modeling agent fits models into maps with VESPER, which is much faster than VESPER. VESPER is a ChimeraX bundle, so it is no longer inside CryoPilot. Install it once in ChimeraX with "toolshed install VESPER". For an NVIDIA GPU, also run "vesper install cuda" in ChimeraX; without it, VESPER uses the CPU. If you update from an earlier version, do this before your next modeling session. Settings shows whether CryoPilot finds it.
+- Fixed: a map or model file dropped on the viewer now appears in the layer list, so you can hide or remove it. The viewer opens .mrc, .map, and .ccp4 maps and .pdb, .cif, and .bcif models, and it tells you when it cannot open a file.
+- The experimental processing guide now asks for templates that show at least two views of the particle, and it checks the template picks in 2D before 3D.
+
 ## 0.5.1 - 2026-12-04
 
 - Fixed: CryoPilot could not connect to CryoSPARC 5.1 when a project had the import status "accepted", which CryoSPARC gives to a project that was imported with Force Import. The connection test, the project list, and new sessions failed with a validation error. CryoPilot now reads such projects. It also accepts other new values that a newer CryoSPARC sends, so one new value does not stop a session.

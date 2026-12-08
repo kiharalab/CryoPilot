@@ -1,3 +1,3 @@
 """The CryoPilot version. Every release sets it here, and adds its notes to CHANGELOG.md."""
 
-VERSION = "0.5.1"
+VERSION = "0.5.2"
