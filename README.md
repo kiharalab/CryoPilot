@@ -45,7 +45,7 @@ You can use both agents from a local web application or from the terminal.
 | [`reconstruction_agent/tests/`](./reconstruction_agent/tests) | Unit tests for the reconstruction agent. |
 | [`modeling_agent/`](./modeling_agent) | The modeling agent, its tools, the vendored DAQ model, and its tests. |
 | [`app/`](./app) | The local web application (FastAPI server and React frontend) for both agents. |
-| [`setup.sh`](./setup.sh) | Creates the Python environments, builds VESPER and the web frontend, and checks the external programs. |
+| [`setup.sh`](./setup.sh) | Creates the Python environments, installs VESPER in ChimeraX, builds the web frontend, and checks the external programs. |
 
 # System requirements
 
@@ -99,12 +99,12 @@ The modeling agent uses Python 3.10 or newer (tested 3.11 and 3.13) and pins its
 | --- | --- | --- |
 | [PyMOL](https://pymol.org) | 3.1.8 | Map-model overlay images |
 | [UCSF ChimeraX](https://www.cgl.ucsf.edu/chimerax/) with the QScore bundle | 1.12 | Simulated density and Q-scores |
-| [VESPER](https://github.com/kiharalab/VESPER) | revision `0670f93` | Fitting models into maps; built by `setup_vesper.py` and included in the binary |
+| [VESPER](https://github.com/kiharalab/VESPER), the ChimeraX bundle | 0.24.0 | Fitting models into maps; install in ChimeraX with `toolshed install VESPER` |
 | [Phenix](https://phenix-online.org) | 2.2 | Real-space refinement, map-model correlation, and MolProbity validation |
 | [Rosetta](https://rosettacommons.org/software/) | 3.13 | Density-guided refinement |
 | [ripgrep](https://github.com/BurntSushi/ripgrep) | any | File search by the agent |
 
-Building the web frontend from source needs Node.js 20.19 or newer (tested 23.6.1). Building VESPER from source needs a C compiler, FFTW, and OpenMP.
+Building the web frontend from source needs Node.js 20.19 or newer (tested 23.6.1). VESPER needs ChimeraX 1.11 or newer. It uses an NVIDIA GPU (RTX 20 series or newer, with a driver for CUDA 13) after `vesper install cuda` in ChimeraX, Metal on a Mac, and the CPU otherwise.
 
 # Installation guide
 
@@ -118,7 +118,7 @@ curl -fsSL https://cryopilot.vercel.app/install.sh | sh
 
 The installer asks where to keep the program (`~/.local/share/cryopilot/` by default), where to put the `cryopilot` command (`~/.local/bin`), where the first start unpacks it (`~/.cache/cryopilot/`), and whether to add the command's folder to your PATH. Press Enter to keep each default. It then downloads the binary from kiharalab.org and checks its SHA-256. To install with the defaults and no questions, run `curl -fsSL https://cryopilot.vercel.app/install.sh | sh -s -- --yes`. Open a new terminal and start it with `cryopilot`. You can also download `cryopilot-<version>-linux-x86_64` from <https://cryopilot.vercel.app>, then run `chmod +x` on it and start it directly.
 
-The binary is one file that contains both agents, the web application, the DAQ model, VESPER, and ripgrep. It does not need Python or Node.js. Install PyMOL, ChimeraX, Phenix, and Rosetta separately for modeling. The first start unpacks the program (about 800 MB) into `~/.cache/cryopilot/`, which takes 10 to 30 seconds; later starts begin at once. Set `CRYOPILOT_CACHE` to unpack it elsewhere.
+The binary is one file that contains both agents, the web application, the DAQ model, and ripgrep. It does not need Python or Node.js. Install PyMOL, ChimeraX with the QScore and VESPER bundles, Phenix, and Rosetta separately for modeling. The first start unpacks the program (about 800 MB) into `~/.cache/cryopilot/`, which takes 10 to 30 seconds; later starts begin at once. Set `CRYOPILOT_CACHE` to unpack it elsewhere.
 
 ## Option 2: from source
 
@@ -134,7 +134,7 @@ cd CryoPilot
 
 1. Creates `.venv/` with Python 3.11 for the reconstruction agent and the web server. uv downloads Python 3.11 if it is not installed.
 2. Creates `modeling_agent/.venv/` for the modeling agent from the pinned versions in `modeling_agent/uv.lock`.
-3. Builds VESPER into `modeling_agent/.deps/vesper/`. On macOS it installs `fftw` and `libomp` with Homebrew first. On Linux it needs `gcc` and the FFTW development files (for example, `sudo apt install build-essential libfftw3-dev`).
+3. Installs the VESPER bundle in ChimeraX (`toolshed install VESPER`). On Linux with an NVIDIA driver it also installs the CUDA libraries for VESPER (`vesper install cuda`, about 320 MB).
 4. Builds the web frontend if Node.js 20.19 or newer is installed.
 5. Reports which of PyMOL, ChimeraX, VESPER, Phenix, Rosetta, and ripgrep it can find, and how to point CryoPilot to any that are missing.
 
@@ -148,7 +148,7 @@ If you prefer conda, `environment.yml` creates the reconstruction environment in
 
 ## Modeling demo: validate a deposited model
 
-This demo runs the modeling agent on a public map and model pair, EMDB [EMD-29700](https://www.ebi.ac.uk/emdb/EMD-29700) (2.2 Å) with its fitted model PDB [8G3K](https://www.rcsb.org/structure/8G3K). It needs an OpenAI API key, PyMOL, ChimeraX with the QScore bundle, Phenix, VESPER (built during installation), and ripgrep, but not CryoSPARC or CryoZeta.
+This demo runs the modeling agent on a public map and model pair, EMDB [EMD-29700](https://www.ebi.ac.uk/emdb/EMD-29700) (2.2 Å) with its fitted model PDB [8G3K](https://www.rcsb.org/structure/8G3K). It needs an OpenAI API key, PyMOL, ChimeraX with the QScore and VESPER bundles, Phenix, and ripgrep, but not CryoSPARC or CryoZeta.
 
 ```bash
 cd modeling_agent
@@ -297,7 +297,7 @@ read -s CRYOZETA_PASSWORD; export CRYOZETA_PASSWORD
 uv run python modeller.py "Build the most accurate atomic model supported by data/map.mrc at 3.1 Å resolution. The assembly is two copies of data/seq.fasta."
 ```
 
-Place input files under `modeling_agent/` (for example in `data/`), because the agent's tools only read and write inside its own folder. CryoZeta jobs can take hours; the agent waits for them and checks every 30 minutes. The full modeling runs in the paper took 2.6–10.8 h, most of it spent waiting for CryoZeta. If PyMOL, ChimeraX, Phenix, Rosetta, or VESPER are not on `PATH`, set `PYMOL_EXECUTABLE`, `CHIMERAX_EXECUTABLE`, `PHENIX_BIN`, `ROSETTA_BIN` and `ROSETTA3_DB`, or `VESPER_EXECUTABLE`. `MODELING_MODEL` (default `gpt-5.5`, any OpenAI model), `MODELING_REASONING_EFFORT` (default `high`), and `MODELING_MAX_TURNS` (default 500) control the agent loop. See [`modeling_agent/README.md`](./modeling_agent/README.md) for each tool.
+Place input files under `modeling_agent/` (for example in `data/`), because the agent's tools only read and write inside its own folder. CryoZeta jobs can take hours; the agent waits for them and checks every 30 minutes. The full modeling runs in the paper took 2.6–10.8 h, most of it spent waiting for CryoZeta. If PyMOL, ChimeraX, Phenix, or Rosetta are not on `PATH`, set `PYMOL_EXECUTABLE`, `CHIMERAX_EXECUTABLE`, `PHENIX_BIN`, or `ROSETTA_BIN` and `ROSETTA3_DB`. VESPER runs inside that ChimeraX. `MODELING_MODEL` (default `gpt-5.5`, any OpenAI model), `MODELING_REASONING_EFFORT` (default `high`), and `MODELING_MAX_TURNS` (default 500) control the agent loop. See [`modeling_agent/README.md`](./modeling_agent/README.md) for each tool.
 
 ## Where CryoPilot keeps its data
 
@@ -336,7 +336,7 @@ For commercial use, contact Daisuke Kihara (dkihara@purdue.edu). The commercial 
 
 Versions 0.1.3 and earlier were released under the GNU General Public License v3.0, and copies of those versions stay under it.
 
-CryoPilot includes the DAQ model and scoring code from [DAQ](https://github.com/kiharalab/DAQ), which is licensed with CryoPilot under the same terms ([`modeling_agent/vendor/daqcore/LICENSE`](./modeling_agent/vendor/daqcore/LICENSE)). The Linux binary includes a build of [VESPER](https://github.com/kiharalab/VESPER) under its own license (GPL-3.0). CryoSPARC, CryoZeta, PyMOL, ChimeraX, Phenix, and Rosetta are separate programs with their own licenses and are not distributed here.
+CryoPilot includes the DAQ model and scoring code from [DAQ](https://github.com/kiharalab/DAQ), which is licensed with CryoPilot under the same terms ([`modeling_agent/vendor/daqcore/LICENSE`](./modeling_agent/vendor/daqcore/LICENSE)). CryoSPARC, CryoZeta, PyMOL, ChimeraX, VESPER, Phenix, and Rosetta are separate programs with their own licenses and are not distributed here.
 
 # Citation
 

@@ -1,7 +1,8 @@
 """External programs the modeling agent needs, resolved the way its tools do.
 
 The agent resolves PyMOL and ChimeraX to noninteractive executables (cluster
-``#!/bin/bash -i`` wrappers are skipped) and VESPER to its built binary. A plain
+``#!/bin/bash -i`` wrappers are skipped) and checks the VESPER bundle inside
+that ChimeraX. A plain
 ``shutil.which`` in the server would report those wrappers as usable, so ask
 the agent's own code, in its own Python environment.
 """
@@ -25,15 +26,25 @@ import json, sys
 sys.path.insert(0, ".")
 result = {}
 try:
-    import tools, vesper_align
+    import tools
 except Exception as exc:
     result = {name: {"ok": False, "error": f"Modeling agent import failed: {exc}"} for name in ("pymol", "chimerax", "vesper")}
 else:
-    for name, resolve in (("pymol", tools._pymol_executable), ("chimerax", tools._chimerax_executable), ("vesper", vesper_align.executable)):
+    for name, resolve in (("pymol", tools._pymol_executable), ("chimerax", tools._chimerax_executable)):
         try:
             result[name] = {"ok": True, "path": resolve()}
         except Exception as exc:
             result[name] = {"ok": False, "error": str(exc)}
+    # VESPER is a ChimeraX bundle, so it is checked inside ChimeraX.
+    if result["chimerax"]["ok"]:
+        try:
+            found = tools.vesper_status()
+            result["vesper"] = {"ok": True, "path": f"{found['version']} in ChimeraX ({', '.join(found['backends'])})",
+                                     "version": found["version"], "backends": found["backends"]}
+        except Exception as exc:
+            result["vesper"] = {"ok": False, "error": str(exc)}
+    else:
+        result["vesper"] = {"ok": False, "error": "Needs ChimeraX, then in ChimeraX: toolshed install VESPER"}
     # Needed only for refinement and workspace search; reported, not required.
     import shutil
     try:

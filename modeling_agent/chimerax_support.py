@@ -1,4 +1,8 @@
-"""Headless map simulation and Q-score bridge. Alignment is performed by VESPER."""
+"""Headless ChimeraX bridge: map simulation, Q-scores, and VESPER fitting.
+
+VESPER is the ChimeraX Toolshed bundle (toolshed install VESPER); its fit
+runs here, in ChimeraX's Python, and returns the poses as plain numbers.
+"""
 import csv
 import json
 import sys
@@ -9,6 +13,10 @@ def execute(session, config):
     import numpy as np
     from chimerax.core.commands import run
 
+    if config["operation"] == "vesper_version":
+        return vesper_version()
+    if config["operation"] == "vesper_fit":
+        return vesper_fit(config)
     quote = lambda value: json.dumps(str(value))
     structure = run(session, "open " + quote(config["model_path"]))[0]
     if config["operation"] == "simulate":
@@ -40,6 +48,44 @@ def execute(session, config):
             "mean_qscore": float(np.mean(finite)) if finite else None,
             "settings": {"implementation": "ChimeraX QScore", "ref_sigma": 0.6,
                          "points_per_shell": 8, "max_radius": 2.0, "step": 0.1, "seed": 1985}}
+
+
+VESPER_MISSING = "Install the ChimeraX VESPER bundle: toolshed install VESPER"
+
+
+def _vesper():
+    try:
+        from chimerax.vesper import engine
+    except ImportError as exc:
+        raise RuntimeError(VESPER_MISSING) from exc
+    return engine
+
+
+def vesper_version():
+    engine = _vesper()
+    package = engine.load()
+    return {"ok": True, "version": str(package.__version__), "backends": list(engine.backends())}
+
+
+def vesper_fit(config):
+    """VESPER's fit (method "original", DOT score, mode "V") of the simulated model map
+    into the experimental map. A pose places a point x of the model map at M x + t."""
+    engine = _vesper()
+    package = engine.load()
+    found = package.fit(config["map_path"], config["fit_map_path"], method="original", mode="V",
+                        threshold1=float(config["contour"]), threshold2=0.0,
+                        voxel_spacing=float(config["grid_spacing"]), angle_spacing=float(config["angular_step"]),
+                        top_n=int(config["top_n"]), bandwidth=float(config["bandwidth"]),
+                        threads=int(config["cores"]), quiet=True)
+    mean, std = (float(value) for value in found.preliminary)
+    poses = []
+    for matrix, shift, score in zip(found.matrices, found.translations, found.scores):
+        score = float(score)
+        poses.append({"rotation": [[float(v) for v in row] for row in matrix],
+                      "translation": [float(v) for v in shift], "score": score,
+                      "normalized_score": (score - mean) / std if std > 0 else None})
+    return {"ok": True, "version": str(package.__version__), "backend": found.backend,
+            "device": found.device, "rotations": int(found.rotations), "poses": poses}
 
 
 if "session" in globals():

@@ -139,7 +139,7 @@ def test_modeling_request_lists_workspace_inputs():
 
 
 def test_modeling_toolchain_reports_agent_resolution(monkeypatch):
-    probe = {"pymol": {"ok": True, "path": "/opt/pymol/bin/pymol"}, "chimerax": {"ok": False, "error": "missing"}, "vesper": {"ok": True, "path": "/v"}}
+    probe = {"pymol": {"ok": True, "path": "/opt/pymol/bin/pymol"}, "chimerax": {"ok": False, "error": "missing"}, "vesper": {"ok": True, "path": "0.24.0 in ChimeraX (cpu)"}}
 
     def fake_run(command, **kwargs):
         assert kwargs["start_new_session"] and kwargs["stdin"] is modeling_toolchain.subprocess.DEVNULL
@@ -149,6 +149,22 @@ def test_modeling_toolchain_reports_agent_resolution(monkeypatch):
     result = modeling_toolchain._probe()
     assert result["pymol"]["path"] == "/opt/pymol/bin/pymol"
     assert result["chimerax"] == {"ok": False, "error": "missing"}
+
+
+def test_report_records_the_vesper_version_and_backend(monkeypatch):
+    from app.server import report
+
+    monkeypatch.setattr(modeling_toolchain, "status", lambda: {"vesper": {"ok": True, "version": "0.24.0"}})
+    fitted = [{"name": "align_model_to_map", "text": "", "arguments": {},
+               "output": {"aligner": "VESPER", "aligner_version": "0.24.0", "backend": "cuda"}}]
+    assert ["VESPER", "0.24.0 (cuda backend)"] in report._software_versions(fitted)
+    flipped = [{"name": "compare_map_hands", "text": "", "arguments": {}, "output": {"ok": True}}]
+    assert ["VESPER", "0.24.0"] in report._software_versions(flipped)
+    earlier = [{"name": "align_model_to_map", "text": "", "arguments": {},
+                "output": {"aligner": "VESPER", "executable": "/x/.deps/vesper/VESPER"}}]
+    assert ["VESPER", "not recorded"] in report._software_versions(earlier)
+    assert "fitted into the map with VESPER." in report.modeling_methods(earlier, None, None, {})
+    assert "fitted into the map with VESPER." in report.modeling_methods(fitted, None, None, {})
 
 
 def test_modeling_toolchain_failure_marks_every_tool(monkeypatch):

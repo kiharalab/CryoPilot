@@ -561,6 +561,11 @@ def _cryozeta_ran_locally(runs: list[dict[str, Any]]) -> bool:
     )
 
 
+def _fit_record(runs: list[dict[str, Any]]) -> dict[str, Any]:
+    """The first alignment result of the session; sessions fitted before VESPER name VESPER."""
+    return next((run["output"] for run in runs if isinstance(run["output"], dict) and run["output"].get("aligner")), {})
+
+
 def _software_versions(runs: list[dict[str, Any]]) -> list[list[str]]:
     used = {run["name"] for run in runs}
     rows = []
@@ -577,8 +582,11 @@ def _software_versions(runs: list[dict[str, Any]]) -> list[list[str]]:
     if "refine_rosetta" in used:
         rows.append(["Rosetta", path_of("rosetta") or "not recorded"])
     if "align_model_to_map" in used or "compare_map_hands" in used:
-        executable = next((str((run["output"] or {}).get("executable")) for run in runs if (run["output"] or {}).get("executable")), "")
-        rows.append(["VESPER", "included with CryoPilot" if ".deps" in executable else executable or path_of("vesper") or "not recorded"])
+        fit = _fit_record(runs)
+        name = fit.get("aligner") or "VESPER"
+        version = fit.get("aligner_version") or (None if fit else (toolchain.get("vesper") or {}).get("version"))
+        backend = f"({fit['backend']} backend)" if fit.get("backend") else ""
+        rows.append([name, " ".join(part for part in (version, backend) if part) or "not recorded"])
     if used & {"run_daq", "compare_daq_stages"}:
         rows.append(["DAQ", "included with CryoPilot"])
     if "run_qscore" in used:
@@ -622,7 +630,7 @@ def modeling_methods(runs: list[dict[str, Any]], validation: dict[str, Any] | No
     if counts.get("compare_map_hands") or counts.get("flip_map"):
         sentences.append("The map hand was checked.")
     if counts.get("align_model_to_map"):
-        sentences.append("Models were fitted into the map with VESPER.")
+        sentences.append(f"Models were fitted into the map with {_fit_record(runs).get('aligner') or 'VESPER'}.")
     steps = []
     if counts.get("refine_phenix"):
         steps.append(f"{rounds('refine_phenix')} of real-space refinement in Phenix")

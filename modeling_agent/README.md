@@ -46,12 +46,15 @@ CryoZeta fallback on the original map, with the hand labeled provisional.
 
 `flip_map` writes a map-only reflection and records its physical transform;
 original inputs and protein chirality are preserved. `align_model_to_map` uses
-[VESPER](https://github.com/kiharalab/VESPER) for rigid-body alignment. ChimeraX
-`molmap` simulates the selected model's density; VESPER searches its placement
-in a canonicalized, 1 Å experimental map, and its physical rotation/translation
-is applied to the atomic coordinates. The tool retains alternative placements,
-fitted mmCIFs, the command, settings, and VESPER logs. Reflections and nonrigid
-atomic transforms are rejected. ChimeraX does not perform alignment.
+[VESPER](https://github.com/kiharalab/VESPER), a fast implementation
+of VESPER, for rigid-body alignment. It runs inside ChimeraX as the Toolshed
+bundle (`toolshed install VESPER`) with VESPER's own search and DOT score
+(`vesper original -M V`). ChimeraX `molmap` simulates the selected model's
+density; VESPER searches its placement in a canonicalized, 1 Å experimental
+map, and its physical rotation/translation is applied to the atomic coordinates.
+The tool retains alternative placements, fitted mmCIFs, the settings, and the
+VESPER version and compute backend. Reflections and nonrigid atomic
+transforms are rejected.
 
 The PDB reference is fitted independently to both hands with equivalent VESPER
 settings, and the agent compares the DOT score and Z-score of the best placement
@@ -170,18 +173,18 @@ command line. On module-based clusters such as Zebra, the default
 with `SIGTTIN`. The bridge resolves the noninteractive binary with
 `module load chimerax` or accepts its path in `CHIMERAX_EXECUTABLE`.
 
-VESPER needs a C compiler, FFTW and OpenMP. On macOS these libraries can be
-installed with `brew install fftw libomp`. Then build the pinned upstream revision:
+VESPER is a ChimeraX bundle (ChimeraX 1.11 or newer). Install it once:
 
 ```bash
-uv run python setup_vesper.py
+chimerax --nogui --exit --cmd "toolshed reload available; toolshed install VESPER"
 ```
 
-This installs VESPER revision `0670f93e1164cec9dd74310af28b545fb2b3d84b` into
-the ignored `.deps/vesper/` directory. Alternatively, set `VESPER_EXECUTABLE` to
-a compatible VESPER binary that emits physical `MTX` and `T` transforms, or put
-`VESPER` on PATH. The upstream VESPER license remains applicable. On Linux,
-install GCC and FFTW development libraries before running the setup script.
+It picks a backend itself: Metal on a Mac, CUDA on an NVIDIA GPU (RTX 20 series
+or newer, driver for CUDA 13) once its libraries are installed with
+`chimerax --nogui --exit --cmd "vesper install cuda wait true"`, and CPU
+threads otherwise. Set `VESPER_BACKEND` (`cuda`, `metal`, `vulkan`, or `cpu`) to
+choose one, and `CUDA_VISIBLE_DEVICES` to choose the GPU on a shared machine.
+VESPER is licensed under GPL-3.0.
 
 The process reads `OPENAI_API_KEY` from the environment. It does not copy or
 write the key.
@@ -289,9 +292,8 @@ modeling_agent/
   daq/daq_compute.py      standalone DAQ bridge
   map_utils.py           MRC coordinates, 1 Å resampling, and map-only reflection
   pdb_homologs.py         experimental PDB search and reference extraction
-  vesper_align.py         VESPER fitting and atomic coordinate transforms
-  setup_vesper.py         pinned local VESPER build
-  chimerax_support.py     density simulation and Q-score bridge
+  vesper_align.py    VESPER fitting and atomic coordinate transforms
+  chimerax_support.py     density simulation, Q-score, and VESPER bridge
   handedness.py          matched-coverage DAQ comparison
   vendor/daqcore/         copied DAQ inference code and license
   models/                 local ONNX and MLX DAQ weights
