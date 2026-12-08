@@ -33,16 +33,65 @@ export const MODEL_STYLES = {
   cartoon: ['cartoon'],
   sticks: ['ball-and-stick'],
   both: ['cartoon', 'ball-and-stick'],
+  putty: ['putty'],
+  spacefill: ['spacefill'],
+  surface: ['molecular-surface'],
 }
 
-const STRUCTURE_PARTS = [
-  { component: 'polymer', type: 'cartoon', polymer: true },
-  { component: 'ligand', type: 'ball-and-stick' },
-  { component: 'non-standard', type: 'ball-and-stick' },
-  { component: 'branched', type: 'carbohydrate' },
-  { component: 'ion', type: 'ball-and-stick' },
-  { component: 'lipid', type: 'ball-and-stick' },
+export const MODEL_STYLE_OPTIONS = [
+  { value: 'cartoon', label: 'Cartoon' },
+  { value: 'sticks', label: 'Sticks' },
+  { value: 'both', label: 'Cartoon and sticks' },
+  { value: 'putty', label: 'Putty' },
+  { value: 'spacefill', label: 'Spheres' },
+  { value: 'surface', label: 'Surface' },
 ]
+
+/**
+ * How a model's polymer is coloured: the Mol* colour theme for each mode. DAQ and B-factor
+ * read the same column, so a model offers one or the other (see colorModes).
+ */
+const COLOR_THEMES = {
+  chain: 'chain-id',
+  entity: 'entity-id',
+  secondary: 'secondary-structure',
+  rainbow: 'sequence-id',
+  residue: 'residue-name',
+  hydrophobicity: 'hydrophobicity',
+  element: 'element-symbol',
+  plddt: 'plddt-confidence',
+}
+
+export const MODEL_COLOR_OPTIONS = [
+  { value: 'chain', label: 'Chain' },
+  { value: 'daq', label: 'DAQ score' },
+  { value: 'bfactor', label: 'B-factor' },
+  { value: 'plddt', label: 'pLDDT' },
+  { value: 'entity', label: 'Entity' },
+  { value: 'secondary', label: 'Secondary structure' },
+  { value: 'rainbow', label: 'Rainbow, N to C' },
+  { value: 'residue', label: 'Residue' },
+  { value: 'hydrophobicity', label: 'Hydrophobicity' },
+  { value: 'element', label: 'Element' },
+]
+
+/** The parts of a model besides its polymer, each drawn while its group is shown. */
+const STRUCTURE_PARTS = [
+  { component: 'ligand', type: 'ball-and-stick', group: 'ligands' },
+  { component: 'non-standard', type: 'ball-and-stick', group: 'ligands' },
+  { component: 'branched', type: 'carbohydrate', group: 'ligands' },
+  { component: 'ion', type: 'ball-and-stick', group: 'ligands' },
+  { component: 'lipid', type: 'ball-and-stick', group: 'ligands' },
+  { component: 'water', type: 'ball-and-stick', group: 'waters' },
+]
+const DEFAULT_PARTS = { ligands: true, waters: false }
+
+/** Map surfaces: the Mol* isosurface visual for each style. */
+export const MAP_STYLES = { surface: 'solid', mesh: 'wireframe' }
+/** Opacity of a map's second, lower contour level. */
+export const OUTER_OPACITY = 0.25
+/** Distance in Å from the models within which a zoned map is drawn. */
+export const ZONE_RADIUS = { min: 1, max: 8, default: 3 }
 
 /** Creates the Mol* viewer in `host` with its own chrome hidden. */
 export async function createViewer(host, { background } = {}) {
@@ -129,6 +178,24 @@ export function entryRequest(entry) {
   }
 }
 
+const DROPPED_MAP = /\.(mrc|map|ccp4)(\.gz)?$/i
+const DROPPED_MODEL = /\.(pdb|ent|cif|mmcif|bcif)(\.gz)?$/i
+/** What the viewer says when a dropped file is neither a map nor a model. */
+const DROP_HANDLER = 'cryopilot-layers'
+export const DROP_HINT = 'Drop a map (.mrc, .map, .ccp4) or a model (.pdb, .cif, .bcif).'
+
+/**
+ * The viewer request for a file dropped on the viewer, without its url, or null when the viewer
+ * does not open that kind of file. The key comes from the file, so dropping the same file again
+ * replaces its layer, and the label carries the name the format is read from.
+ */
+export function dropRequest(file) {
+  const name = file?.name || ''
+  const kind = DROPPED_MAP.test(name) ? 'volume' : DROPPED_MODEL.test(name) ? 'structure' : null
+  if (!kind) return null
+  return { kind, key: `drop:${name}:${file.size}:${file.lastModified}`, label: name }
+}
+
 function fileName(request) {
   if (request.label) return request.label
   try {
@@ -213,33 +280,188 @@ async function readBytes(url) {
   return bytes
 }
 
+// --------------------------------------------------------------- map zone
+/**
+ * Grid index (i, j, k) -> Cartesian Å as a column-major 4x4 matrix, the same transform as
+ * Mol*'s Grid.getGridToCartesianTransform for its two kinds of grid.
+ */
+export function gridToCartesian(grid) {
+  const transform = grid.transform
+  if (transform.kind === 'matrix') return Array.from(transform.matrix)
+  const matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+  if (transform.kind !== 'spacegroup') return matrix
+  const dims = grid.cells.space.dimensions
+  const { min, max } = transform.fractionalBox
+  const fractional = transform.cell.fromFractional
+  // fromFractional · translate(box min) · scale(box size / dimensions)
+  for (let axis = 0; axis < 3; axis++) {
+    const step = (max[axis] - min[axis]) / dims[axis]
+    for (let row = 0; row < 4; row++) matrix[axis * 4 + row] = fractional[axis * 4 + row] * step
+  }
+  for (let row = 0; row < 4; row++) {
+    matrix[12 + row] = fractional[row] * min[0] + fractional[4 + row] * min[1] + fractional[8 + row] * min[2] + fractional[12 + row]
+  }
+  return matrix
+}
+
+/** The inverse of an affine column-major 4x4 matrix as rows [[r00 r01 r02 t0], ...], or null. */
+function invertAffine(m) {
+  const [a, b, c, d, e, f, g, h, i] = [m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10]]
+  const det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
+  if (!det) return null
+  const rows = [
+    [e * i - f * h, c * h - b * i, b * f - c * e],
+    [f * g - d * i, a * i - c * g, c * d - a * f],
+    [d * h - e * g, b * g - a * h, a * e - b * d],
+  ].map((row) => row.map((value) => value / det))
+  return rows.map((row) => [...row, -(row[0] * m[12] + row[1] * m[13] + row[2] * m[14])])
+}
+
+/**
+ * Marks the voxels of a grid within `radius` Å of any atom. `grid` is {dims, matrix, size,
+ * offset(i, j, k)}: the index dimensions, the grid-to-Cartesian matrix, the number of values,
+ * and the data offset of an index. `atoms` holds x, y, z for each atom.
+ */
+export function zoneMask(grid, atoms, radius) {
+  const { dims, matrix: m, size, offset } = grid
+  const mask = new Uint8Array(size)
+  const inverse = invertAffine(m)
+  if (!inverse || !(radius > 0)) return mask
+  const r2 = radius * radius
+  const reach = inverse.map((row) => radius * Math.hypot(row[0], row[1], row[2]))
+  const [nx, ny, nz] = dims
+  // Along a grid row the squared distance is a quadratic in i, so each row's span is solved directly.
+  const [ax, ay, az] = [m[0], m[1], m[2]]
+  const aa = ax * ax + ay * ay + az * az
+  const step = nx > 1 ? offset(1, 0, 0) - offset(0, 0, 0) : 1
+  for (let n = 0; n + 2 < atoms.length; n += 3) {
+    const x = atoms[n]
+    const y = atoms[n + 1]
+    const z = atoms[n + 2]
+    const gi = inverse[0][0] * x + inverse[0][1] * y + inverse[0][2] * z + inverse[0][3]
+    const gj = inverse[1][0] * x + inverse[1][1] * y + inverse[1][2] * z + inverse[1][3]
+    const gk = inverse[2][0] * x + inverse[2][1] * y + inverse[2][2] * z + inverse[2][3]
+    const i0 = Math.max(0, Math.ceil(gi - reach[0]))
+    const i1 = Math.min(nx - 1, Math.floor(gi + reach[0]))
+    const j0 = Math.max(0, Math.ceil(gj - reach[1]))
+    const j1 = Math.min(ny - 1, Math.floor(gj + reach[1]))
+    const k0 = Math.max(0, Math.ceil(gk - reach[2]))
+    const k1 = Math.min(nz - 1, Math.floor(gk + reach[2]))
+    for (let k = k0; k <= k1; k++) {
+      for (let j = j0; j <= j1; j++) {
+        const bx = m[4] * j + m[8] * k + m[12] - x
+        const by = m[5] * j + m[9] * k + m[13] - y
+        const bz = m[6] * j + m[10] * k + m[14] - z
+        const ab = ax * bx + ay * by + az * bz
+        const disc = ab * ab - aa * (bx * bx + by * by + bz * bz - r2)
+        if (disc < 0) continue
+        const root = Math.sqrt(disc)
+        const lo = Math.max(i0, Math.ceil((-ab - root) / aa))
+        const hi = Math.min(i1, Math.floor((-ab + root) / aa))
+        for (let i = lo, o = offset(lo, j, k); i <= hi; i++, o += step) mask[o] = 1
+      }
+    }
+  }
+  return mask
+}
+
+/**
+ * A copy of a Mol* volume with every voxel farther than `radius` Å from the atoms set to the
+ * map's minimum. The statistics stay those of the whole map, so σ levels keep their meaning.
+ */
+export function zonedVolume(volume, atoms, radius) {
+  const { grid } = volume
+  const { space, data } = grid.cells
+  const mask = zoneMask(
+    { dims: space.dimensions, matrix: gridToCartesian(grid), size: data.length, offset: (i, j, k) => space.dataOffset(i, j, k) },
+    atoms,
+    radius,
+  )
+  const floor = grid.stats.min
+  const values = new Float32Array(data.length)
+  for (let index = 0; index < data.length; index++) values[index] = mask[index] ? data[index] : floor
+  // Mol* keeps derived data, such as the map's GPU texture, in the property stores: the copy
+  // needs its own, or it is drawn from the whole map's texture.
+  const CustomProperties = volume.customProperties?.constructor
+  return {
+    ...volume,
+    grid: { ...grid, cells: { ...grid.cells, data: values } },
+    customProperties: CustomProperties ? new CustomProperties() : volume.customProperties,
+    _propertyData: {},
+    _localPropertyData: {},
+  }
+}
+
+/** Zoned volumes waiting for, or held by, the zone transform: token -> volume. */
+const zoneVolumes = new Map()
+const zoneTransformers = new WeakMap()
+
+/**
+ * A Mol* state transform from a map to the same map, or to the zoned copy that its token names.
+ * Made once per Mol* bundle: Mol* expects a transform name to be registered only once.
+ */
+function zoneTransformer(lib) {
+  const { PluginStateTransform, PluginStateObject: SO } = lib.plugin
+  if (!zoneTransformers.has(PluginStateTransform)) {
+    const transformer = PluginStateTransform.BuiltIn({
+      name: 'cryopilot-map-zone',
+      display: { name: 'Zone', description: 'The map near the models.' },
+      from: SO.Volume.Data,
+      to: SO.Volume.Data,
+      params: () => ({ token: { type: 'text', defaultValue: '', isHidden: true } }),
+    })({
+      apply({ a, params }) {
+        const zoned = zoneVolumes.get(params.token)
+        return new SO.Volume.Data(zoned || a.data, { label: a.label, description: zoned ? 'Near the models' : a.description })
+      },
+    })
+    zoneTransformers.set(PluginStateTransform, transformer)
+  }
+  return zoneTransformers.get(PluginStateTransform)
+}
+
 /**
  * Wraps a Mol* plugin. `lib` is window.molstar.lib (or the same shape built
- * from molstar/lib modules in tests).
+ * from molstar/lib modules in tests). `onError` receives the errors of work the
+ * panel did not ask for, such as files dropped on the canvas.
  *
  * Layers are snapshots: {key, kind:'volume'|'structure', label, status, visible,
- *   volume:  color, sigma, opacity, stats:{min,max,mean,sigma}, range:[lo,hi]
- *   structure: colorMode:'chain'|'daq', style:'cartoon'|'sticks'|'both', daq (DAQ colouring available), daqDomain}
+ *   volume:  color, sigma, opacity, stats:{min,max,mean,sigma}, range:[lo,hi], style:'surface'|'mesh',
+ *            zone:{on, radius}, outer:null|{sigma} (a second, see-through level)
+ *   structure: style (MODEL_STYLES), colorMode, colorModes (the modes this model offers), daq,
+ *            daqDomain, bDomain, chains:[{id, visible}], parts:{ligands, waters}, partGroups (the parts it has)}
+ * The snapshot also carries the scene's slab: the percentage of the scene's depth that is drawn.
  */
-export function createController(plugin, lib) {
+export function createController(plugin, lib, { onError } = {}) {
   const { StateTransforms, PluginConfig } = lib.plugin
   const { Volume } = lib.volume
-  const { StructureElement } = lib.structure
+  const { Structure, StructureElement, StructureProperties } = lib.structure
+  const ZoneTransform = zoneTransformer(lib)
+  const VolumeRepresentation = StateTransforms.Representation.VolumeRepresentation3D
 
   const layers = new Map()
   const listeners = new Set()
   const subscriptions = []
-  let snapshot = { layers: [], activity: null, controls: false }
+  let snapshot = { layers: [], activity: null, controls: false, slab: 100 }
   let activity = null
   let queue = Promise.resolve()
   let disposed = false
+  let zoneSerial = 0
   // While the controller changes cell states itself, Mol*'s change events are not read back.
   let muted = 0
 
+  const report = (err) => (onError ? onError(err) : console.error(err))
+
   // ------------------------------------------------------------- snapshot
   function publicView(layer) {
-    const { refs, updating, dirty, applied, removing, opacityChosen, ...rest } = layer
+    const { refs, updating, dirty, applied, removing, opacityChosen, zoneToken, ...rest } = layer
     return { ...rest }
+  }
+
+  /** The share of the scene's depth drawn, in percent. Mol*'s clipping counts the other way: 0 clips nothing. */
+  function currentSlab() {
+    const clipping = plugin.canvas3d?.props?.cameraClipping?.radius
+    return Number.isFinite(clipping) ? clamp(100 - clipping, 1, 100) : 100
   }
 
   function emit() {
@@ -248,6 +470,7 @@ export function createController(plugin, lib) {
       layers: [...layers.values()].map(publicView),
       activity,
       controls: Boolean(plugin.layout?.state?.showControls),
+      slab: currentSlab(),
     }
     listeners.forEach((listener) => listener())
   }
@@ -261,8 +484,20 @@ export function createController(plugin, lib) {
   const data = () => plugin.state.data
   const cell = (ref) => (ref ? data().cells.get(ref) : undefined)
 
+  function enqueue(task) {
+    const result = queue.then(() => (disposed ? null : task()))
+    queue = result.catch(() => {})
+    return result
+  }
+
+  function releaseZone(layer) {
+    if (layer.zoneToken) zoneVolumes.delete(layer.zoneToken)
+    layer.zoneToken = ''
+  }
+
   async function deleteRefs(layer) {
     layer.removing = true
+    releaseZone(layer)
     const root = layer.refs?.root
     if (root && cell(root)) await plugin.build().delete(root).commit()
   }
@@ -283,8 +518,18 @@ export function createController(plugin, lib) {
   }
 
   function reprRefs(layer) {
-    if (layer.kind === 'volume') return layer.refs.repr ? [layer.refs.repr] : []
-    return layer.refs.reprs || []
+    if (layer.kind === 'volume') return [layer.refs.repr, layer.refs.outer].filter(Boolean)
+    return [...Object.values(layer.refs.polymerByType || {}), ...Object.values(layer.refs.partReprs || {})]
+  }
+
+  /** Hides or shows cells without reading the change back as an edit made in Mol*. */
+  function setHidden(refs, hidden) {
+    muted += 1
+    try {
+      for (const ref of refs) if (cell(ref)) data().updateCellState(ref, { isHidden: hidden })
+    } finally {
+      muted -= 1
+    }
   }
 
   function hasStructure() {
@@ -311,7 +556,12 @@ export function createController(plugin, lib) {
       // The uncertainty theme reverses its list, so high comes first to put low scores in red.
       return { name: 'uncertainty', params: { domain: [...layer.daqDomain], list: { kind: 'interpolate', colors: [high, mid, low] } } }
     }
-    return { name: 'chain-id', params: {} }
+    if (layer.colorMode === 'bfactor') {
+      // The DAQ colours the other way round: low B-factors (well ordered) blue, high ones red.
+      const { low, mid, high } = layer.daqColors
+      return { name: 'uncertainty', params: { domain: [...layer.bDomain], list: { kind: 'interpolate', colors: [low, mid, high] } } }
+    }
+    return { name: COLOR_THEMES[layer.colorMode] || 'chain-id', params: {} }
   }
 
   // ------------------------------------------------------------- volumes
@@ -352,7 +602,14 @@ export function createController(plugin, lib) {
     return [Math.min(start, sigma), Math.max(end, sigma)]
   }
 
-  function volumeParams(layer, volume) {
+  /** A level in σ of the previous map, carried over in absolute density to a map with other statistics. */
+  function carrySigma(previous, sigma, stats) {
+    if (!previous?.stats || !Number.isFinite(sigma)) return sigma
+    if (!(stats.sigma > 0)) return sigma
+    return round((previous.stats.mean + sigma * previous.stats.sigma - stats.mean) / stats.sigma, 2)
+  }
+
+  function volumeParams(layer, volume, sigma, alpha) {
     const { registry, themes } = plugin.representation.volume
     const provider = registry.get('isosurface')
     const colorProvider = themes.colorThemeRegistry.get('uniform')
@@ -360,7 +617,12 @@ export function createController(plugin, lib) {
     return {
       type: {
         name: 'isosurface',
-        params: { ...defaultValues(provider.getParams(themes, volume)), isoValue: Volume.IsoValue.relative(layer.sigma), alpha: layer.opacity },
+        params: {
+          ...defaultValues(provider.getParams(themes, volume)),
+          isoValue: Volume.IsoValue.relative(sigma),
+          alpha,
+          visuals: [MAP_STYLES[layer.style] || MAP_STYLES.surface],
+        },
       },
       colorTheme: { name: 'uniform', params: { ...defaultValues(colorProvider.getParams({ volume })), value: layer.color } },
       sizeTheme: {
@@ -368,6 +630,10 @@ export function createController(plugin, lib) {
         params: { ...defaultValues(sizeProvider.getParams({ volume })), ...(provider.defaultSizeTheme.props || {}) },
       },
     }
+  }
+
+  function volumeTarget(layer) {
+    return { sigma: layer.sigma, opacity: layer.opacity, color: layer.color, style: layer.style, outer: layer.outer ? layer.outer.sigma : null }
   }
 
   async function addVolume(request) {
@@ -384,6 +650,9 @@ export function createController(plugin, lib) {
       sigma: Number.isFinite(request.sigma) ? request.sigma : null,
       opacity: Number.isFinite(request.opacity) ? clamp(request.opacity, 0.05, 1) : previous?.opacityChosen ? previous.opacity : hasStructure() ? 0.5 : 1,
       opacityChosen: Number.isFinite(request.opacity) || Boolean(previous?.opacityChosen),
+      style: MAP_STYLES[request.style] ? request.style : MAP_STYLES[previous?.style] ? previous.style : 'surface',
+      zone: previous?.zone ? { ...previous.zone } : { on: false, radius: ZONE_RADIUS.default },
+      outer: null,
       stats: null,
       range: null,
       refs: {},
@@ -408,20 +677,23 @@ export function createController(plugin, lib) {
         // The previous level carries over in absolute density: a binned preview and the full map
         // have different statistics, so the same σ would draw a different surface.
         if (Number.isFinite(request.level) && sigma > 0) layer.sigma = round((request.level - mean) / sigma, 2)
-        else if (previous?.stats && Number.isFinite(previous.sigma) && sigma > 0) {
-          layer.sigma = round((previous.stats.mean + previous.sigma * previous.stats.sigma - mean) / sigma, 2)
-        } else if (Number.isFinite(previous?.sigma)) layer.sigma = previous.sigma
+        else if (previous?.stats && Number.isFinite(previous.sigma) && sigma > 0) layer.sigma = carrySigma(previous, previous.sigma, layer.stats)
+        else if (Number.isFinite(previous?.sigma)) layer.sigma = previous.sigma
         else layer.sigma = recommendedSigma(volume) ?? automaticSigma(volume)
       }
+      if (previous?.outer) layer.outer = { sigma: carrySigma(previous, previous.outer.sigma, layer.stats) }
       layer.range = sigmaRange(layer.stats, layer.sigma)
-      const repr = await plugin
-        .build()
-        .to(selector)
-        .apply(StateTransforms.Representation.VolumeRepresentation3D, volumeParams(layer, volume))
-        .commit()
+      if (layer.outer) layer.range = [Math.min(layer.range[0], layer.outer.sigma), layer.range[1]]
+      const zone = await plugin.build().to(selector).apply(ZoneTransform, { token: '' }).commit()
       layer.refs.volume = selector.ref
-      layer.refs.repr = repr.ref
-      layer.applied = { sigma: layer.sigma, opacity: layer.opacity, color: layer.color }
+      layer.refs.zone = zone.ref
+      const update = plugin.build()
+      layer.refs.repr = update.to(zone.ref).apply(VolumeRepresentation, volumeParams(layer, volume, layer.sigma, layer.opacity)).ref
+      if (layer.outer) {
+        layer.refs.outer = update.to(zone.ref).apply(VolumeRepresentation, volumeParams(layer, volume, layer.outer.sigma, OUTER_OPACITY)).ref
+      }
+      await update.commit()
+      layer.applied = volumeTarget(layer)
       layer.status = 'ready'
     } catch (err) {
       await abandonLoad(key, layer, previous)
@@ -430,8 +702,10 @@ export function createController(plugin, lib) {
       setActivity(null)
     }
     await retireReplaced(previous)
+    if (layer.zone.on) await refreshZone(layer).catch(report)
     // Settings changed while the map loaded apply now.
     scheduleVolumeUpdate(layer)
+    emit()
     return publicView(layer)
   }
 
@@ -445,21 +719,31 @@ export function createController(plugin, lib) {
     const apply = async () => {
       do {
         layer.dirty = false
-        const target = { sigma: layer.sigma, opacity: layer.opacity, color: layer.color }
+        const target = volumeTarget(layer)
         const applied = layer.applied || {}
-        if (target.sigma === applied.sigma && target.opacity === applied.opacity && target.color === applied.color) break
-        const old = cell(layer.refs.repr)?.transform?.params
-        if (!old) break
-        const params = {
-          ...old,
-          type: { ...old.type, params: { ...old.type.params, isoValue: Volume.IsoValue.relative(target.sigma), alpha: target.opacity } },
-          colorTheme:
-            target.color === applied.color
-              ? old.colorTheme
-              : { name: 'uniform', params: { ...(old.colorTheme.name === 'uniform' ? old.colorTheme.params : {}), value: target.color } },
+        const surfaceChanged = ['color', 'style'].some((name) => target[name] !== applied[name])
+        const mainChanged = surfaceChanged || target.sigma !== applied.sigma || target.opacity !== applied.opacity
+        let outer = layer.refs.outer && cell(layer.refs.outer) ? layer.refs.outer : null
+        const outerChanged = target.outer !== applied.outer || (target.outer !== null && surfaceChanged) || (target.outer !== null && !outer)
+        if (!mainChanged && !outerChanged) break
+        const volume = cell(layer.refs.volume)?.obj?.data
+        if (!volume || !cell(layer.refs.repr)) break
+        const update = plugin.build()
+        if (mainChanged) update.to(layer.refs.repr).update(volumeParams(layer, volume, target.sigma, target.opacity))
+        let added = null
+        if (target.outer === null) {
+          if (outer) update.delete(outer)
+          outer = null
+        } else if (!outer) {
+          outer = added = update.to(layer.refs.zone).apply(VolumeRepresentation, volumeParams(layer, volume, target.outer, OUTER_OPACITY)).ref
+        } else if (outerChanged) {
+          update.to(outer).update(volumeParams(layer, volume, target.outer, OUTER_OPACITY))
         }
-        await plugin.build().to(layer.refs.repr).update(params).commit()
+        await update.commit()
+        layer.refs.outer = outer
         layer.applied = target
+        // A level added to a hidden map stays hidden with it.
+        if (added && !layer.visible) setHidden([added], true)
       } while (layer.dirty && layers.get(layer.key) === layer)
     }
     apply()
@@ -469,13 +753,19 @@ export function createController(plugin, lib) {
       })
   }
 
-  /** Restyle a map: {sigma?, opacity?, color?}. Slider drags coalesce into one update at a time. */
+  /**
+   * Restyle a map: {sigma?, opacity?, color?, style?, outer?: null|{sigma}, zone?: {on?, radius?}}.
+   * Slider drags coalesce into one update at a time; a zone is cut again after each change.
+   */
   function setVolume(key, patch) {
     const layer = layers.get(key)
     if (!layer || layer.kind !== 'volume') return
+    const widen = (sigma) => {
+      if (layer.range) layer.range = [Math.min(layer.range[0], sigma), Math.max(layer.range[1], sigma)]
+    }
     if (Number.isFinite(patch.sigma)) {
       layer.sigma = round(patch.sigma, 2)
-      if (layer.range) layer.range = [Math.min(layer.range[0], layer.sigma), Math.max(layer.range[1], layer.sigma)]
+      widen(layer.sigma)
     }
     if (Number.isFinite(patch.opacity)) {
       layer.opacity = round(clamp(patch.opacity, 0.05, 1), 2)
@@ -483,11 +773,144 @@ export function createController(plugin, lib) {
     }
     const color = parseColor(patch.color)
     if (color !== null) layer.color = color
+    if (MAP_STYLES[patch.style]) layer.style = patch.style
+    if (patch.outer === null) layer.outer = null
+    else if (Number.isFinite(patch.outer?.sigma)) {
+      layer.outer = { sigma: round(patch.outer.sigma, 2) }
+      widen(layer.outer.sigma)
+    }
+    let zoneChanged = false
+    if (patch.zone) {
+      const zone = {
+        on: patch.zone.on ?? layer.zone.on,
+        radius: Number.isFinite(patch.zone.radius) ? round(clamp(patch.zone.radius, ZONE_RADIUS.min, ZONE_RADIUS.max), 1) : layer.zone.radius,
+      }
+      zoneChanged = zone.on !== layer.zone.on || (zone.on && zone.radius !== layer.zone.radius)
+      layer.zone = zone
+    }
     emit()
     scheduleVolumeUpdate(layer)
+    if (zoneChanged) return enqueue(() => refreshZone(layer))
+    return undefined
+  }
+
+  /** x, y, z of every atom drawn by the visible models, in their shown chains. */
+  function modelAtoms() {
+    const parts = []
+    let total = 0
+    const position = [0, 0, 0]
+    for (const layer of layers.values()) {
+      if (layer.kind !== 'structure' || layer.status !== 'ready' || !layer.visible) continue
+      const structure = cell(layer.refs.filtered)?.obj?.data
+      if (!structure?.units) continue
+      const coords = new Float32Array(structure.elementCount * 3)
+      let count = 0
+      for (const unit of structure.units) {
+        const { elements } = unit
+        for (let index = 0; index < elements.length; index++) {
+          unit.conformation.position(elements[index], position)
+          coords[count++] = position[0]
+          coords[count++] = position[1]
+          coords[count++] = position[2]
+        }
+      }
+      parts.push(coords.subarray(0, count))
+      total += count
+    }
+    const atoms = new Float32Array(total)
+    let offset = 0
+    for (const part of parts) {
+      atoms.set(part, offset)
+      offset += part.length
+    }
+    return atoms
+  }
+
+  /** Cuts the map to the zone around the visible models, or restores the whole map. */
+  async function refreshZone(layer) {
+    if (layers.get(layer.key) !== layer || layer.status !== 'ready' || !cell(layer.refs.zone)) return
+    const previous = layer.zoneToken || ''
+    let token = ''
+    if (layer.zone.on) {
+      const volume = cell(layer.refs.volume)?.obj?.data
+      const atoms = modelAtoms()
+      if (volume && atoms.length) {
+        token = `zone-${++zoneSerial}`
+        zoneVolumes.set(token, zonedVolume(volume, atoms, layer.zone.radius))
+      }
+    }
+    if (token === previous) return
+    layer.zoneToken = token
+    try {
+      await plugin.build().to(layer.refs.zone).update({ token }).commit()
+    } finally {
+      if (previous) zoneVolumes.delete(previous)
+    }
+  }
+
+  /** Cuts every zoned map again: run after the visible models or their chains change. */
+  async function refreshZones() {
+    for (const layer of [...layers.values()]) {
+      if (layer.kind === 'volume' && layer.zone?.on) await refreshZone(layer).catch(report)
+    }
   }
 
   // ----------------------------------------------------------- structures
+  /** Chain IDs, the B-factor range, and whether pLDDT colouring applies, read once when a model loads. */
+  function modelFacts(structure) {
+    const chains = []
+    const seen = new Set()
+    let low = Infinity
+    let high = -Infinity
+    const location = StructureElement.Location.create(structure)
+    for (const unit of structure.units) {
+      const { elements } = unit
+      location.unit = unit
+      for (let index = 0; index < elements.length; index++) {
+        location.element = elements[index]
+        if (index === 0) {
+          const id = StructureProperties.chain.auth_asym_id(location)
+          if (!seen.has(id)) {
+            seen.add(id)
+            chains.push(id)
+          }
+        }
+        const b = StructureProperties.atom.B_iso_or_equiv(location)
+        if (b < low) low = b
+        if (b > high) high = b
+      }
+    }
+    let plddt = false
+    try {
+      const provider = plugin.representation.structure.themes.colorThemeRegistry.get(COLOR_THEMES.plddt)
+      plddt = provider?.name === COLOR_THEMES.plddt && Boolean(provider.isApplicable({ structure }))
+    } catch {
+      plddt = false
+    }
+    const bDomain = Number.isFinite(low) && high - low > 1e-3 ? [round(low, 1), round(high, 1)] : null
+    // Mol* takes the B-factors of any model not marked experimental as pLDDT, which is most files,
+    // so pLDDT is offered as a choice only where the values could be pLDDT at all.
+    plddt = plddt && Boolean(bDomain) && bDomain[0] >= 0 && bDomain[1] <= 100
+    chains.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+    return { chains, bDomain, plddt }
+  }
+
+  function colorModes(daq, facts) {
+    const scores = daq ? ['daq'] : [...(facts.bDomain ? ['bfactor'] : []), ...(facts.plddt ? ['plddt'] : [])]
+    const modes = new Set(['chain', ...scores, 'entity', 'secondary', 'rainbow', 'residue', 'hydrophobicity', 'element'])
+    return MODEL_COLOR_OPTIONS.map((option) => option.value).filter((value) => modes.has(value))
+  }
+
+  /** The IDs of the chains shown, or null when all are. */
+  function shownChains(layer) {
+    return layer.chains.every((chain) => chain.visible) ? null : layer.chains.filter((chain) => chain.visible).map((chain) => chain.id)
+  }
+
+  function chainBundle(structure, ids) {
+    const loci = ids ? StructureElement.Schema.toLoci(structure, { items: ids.map((id) => ({ auth_asym_id: id })) }) : Structure.toStructureElementLoci(structure)
+    return StructureElement.Bundle.fromLoci(loci)
+  }
+
   async function addStructure(request) {
     const key = request.key || request.url
     const previous = layers.get(key)
@@ -501,7 +924,12 @@ export function createController(plugin, lib) {
       visible: true,
       daq,
       colorMode: daq ? 'daq' : 'chain',
+      colorModes: ['chain'],
       style: MODEL_STYLES[request.style] ? request.style : MODEL_STYLES[previous?.style] ? previous.style : 'cartoon',
+      parts: { ...DEFAULT_PARTS, ...(previous?.parts || {}) },
+      chains: [],
+      partGroups: [],
+      bDomain: null,
       daqDomain: Array.isArray(request.daqDomain) && request.daqDomain.length === 2 ? [...request.daqDomain] : [...DAQ_DOMAIN],
       daqColors: daqColors(request),
       refs: {},
@@ -522,32 +950,48 @@ export function createController(plugin, lib) {
       const structure = await builder.createStructure(modelProperties || model)
       const structureProperties = await builder.insertStructureProperties(structure)
       const target = structureProperties || structure
+      const whole = target.cell?.obj?.data
+      if (!whole?.units) throw new Error('the file holds no model Mol* can read')
       layer.refs.structure = target.ref
 
-      const components = []
+      const facts = modelFacts(whole)
+      layer.bDomain = facts.bDomain
+      layer.colorModes = colorModes(daq, facts)
+      // A replaced model keeps its colouring unless the request names one.
+      if (!request.color && previous && layer.colorModes.includes(previous.colorMode)) layer.colorMode = previous.colorMode
+      const hidden = new Set((previous?.chains || []).filter((chain) => !chain.visible).map((chain) => chain.id))
+      layer.chains = facts.chains.map((id) => ({ id, visible: !hidden.has(id) }))
+      if (!layer.chains.some((chain) => chain.visible)) layer.chains = layer.chains.map((chain) => ({ ...chain, visible: true }))
+
+      // Every part of the model hangs off one selection, so hiding a chain is one update. The parts
+      // are found with every chain shown (Mol* drops an empty part), and the chains hidden in a
+      // replaced model are hidden after.
+      const filtered = await plugin
+        .build()
+        .to(target)
+        .apply(StateTransforms.Model.StructureSelectionFromBundle, { bundle: chainBundle(whole, null), label: 'Shown chains' })
+        .commit()
+      layer.refs.filtered = filtered.ref
+      const polymer = await builder.tryCreateComponentStatic(filtered, 'polymer')
+      const parts = []
       for (const part of STRUCTURE_PARTS) {
-        const component = await builder.tryCreateComponentStatic(target, part.component)
-        if (component) components.push({ part, component })
+        const component = await builder.tryCreateComponentStatic(filtered, part.component)
+        if (component) parts.push({ part, ref: component.ref })
       }
-      if (!components.length) throw new Error('the file holds no atoms Mol* can draw')
+      if (!polymer && !parts.length) throw new Error('the file holds no atoms Mol* can draw')
+      layer.refs.polymerComponent = polymer?.ref
+      layer.refs.parts = parts
+      layer.partGroups = Object.keys(DEFAULT_PARTS).filter((group) => parts.some(({ part }) => part.group === group))
+      layer.refs.polymerByType = {}
+      layer.refs.partReprs = {}
       const update = plugin.build()
-      const reprs = []
-      for (const { part, component } of components) {
-        if (part.polymer) {
-          layer.refs.polymerComponent = component.ref
-          layer.refs.polymerByType = {}
-          for (const type of MODEL_STYLES[layer.style]) layer.refs.polymerByType[type] = buildPolymer(update, layer, type)
-          reprs.push(...Object.values(layer.refs.polymerByType))
-          continue
-        }
-        const props = { type: part.type }
-        if (part.type === 'ball-and-stick') props.color = 'element-symbol'
-        const repr = builder.representation.buildRepresentation(update, component, props, { tag: `cryopilot-${part.component}` })
-        reprs.push(repr.ref)
+      if (polymer) for (const type of MODEL_STYLES[layer.style]) layer.refs.polymerByType[type] = buildPolymer(update, layer, type)
+      for (const { part, ref } of parts) {
+        if (layer.parts[part.group]) layer.refs.partReprs[part.component] = buildPart(update, part, ref)
       }
       await update.commit()
-      layer.refs.reprs = reprs
-      layer.refs.polymers = Object.values(layer.refs.polymerByType || {})
+      const shown = shownChains(layer)
+      if (shown) await plugin.build().to(filtered).update({ bundle: chainBundle(whole, shown), label: 'Shown chains' }).commit()
       layer.status = 'ready'
     } catch (err) {
       await abandonLoad(key, layer, previous)
@@ -565,6 +1009,7 @@ export function createController(plugin, lib) {
       }
     }
     emit()
+    await refreshZones()
     return publicView(layer)
   }
 
@@ -575,6 +1020,12 @@ export function createController(plugin, lib) {
     return plugin.builders.structure.representation.buildRepresentation(update, layer.refs.polymerComponent, props, {
       tag: `cryopilot-polymer-${type}`,
     }).ref
+  }
+
+  function buildPart(update, part, componentRef) {
+    const props = { type: part.type }
+    if (part.type === 'ball-and-stick') props.color = 'element-symbol'
+    return plugin.builders.structure.representation.buildRepresentation(update, componentRef, props, { tag: `cryopilot-${part.component}` }).ref
   }
 
   /**
@@ -604,25 +1055,73 @@ export function createController(plugin, lib) {
     }
     for (const type of wanted) if (!byType[type]) byType[type] = buildPolymer(update, layer, type)
     await update.commit()
-    const old = layer.refs.polymers || []
     layer.refs.polymerByType = byType
-    layer.refs.polymers = Object.values(byType)
-    layer.refs.reprs = [...(layer.refs.reprs || []).filter((ref) => !old.includes(ref)), ...layer.refs.polymers]
+  }
+
+  /** Shows or hides ligands and waters: {ligands?, waters?}. A hidden model takes the change when shown. */
+  async function setParts(key, patch) {
+    const layer = layers.get(key)
+    if (!layer || layer.kind !== 'structure') return
+    const parts = { ...layer.parts }
+    for (const group of Object.keys(DEFAULT_PARTS)) if (typeof patch[group] === 'boolean') parts[group] = patch[group]
+    layer.parts = parts
+    emit()
+    if (layer.visible) await applyParts(layer)
+  }
+
+  async function applyParts(layer) {
+    if (layer.status !== 'ready') return
+    const reprs = { ...(layer.refs.partReprs || {}) }
+    const update = plugin.build()
+    let changed = false
+    for (const { part, ref } of layer.refs.parts || []) {
+      const shown = Boolean(reprs[part.component])
+      if (layer.parts[part.group] && !shown && cell(ref)) {
+        reprs[part.component] = buildPart(update, part, ref)
+        changed = true
+      } else if (!layer.parts[part.group] && shown) {
+        if (cell(reprs[part.component])) update.delete(reprs[part.component])
+        delete reprs[part.component]
+        changed = true
+      }
+    }
+    if (!changed) return
+    await update.commit()
+    layer.refs.partReprs = reprs
   }
 
   async function setStructureColor(key, mode) {
     const layer = layers.get(key)
-    if (!layer || layer.kind !== 'structure' || layer.colorMode === mode) return
-    if (mode === 'daq' && !layer.daq) return
+    if (!layer || layer.kind !== 'structure' || layer.colorMode === mode || !layer.colorModes.includes(mode)) return
     layer.colorMode = mode
     emit()
     if (layer.status !== 'ready') return
     const update = plugin.build()
-    for (const ref of layer.refs.polymers || []) {
+    for (const ref of Object.values(layer.refs.polymerByType || {})) {
       const old = cell(ref)?.transform?.params
       if (old) update.to(ref).update({ ...old, colorTheme: polymerColorTheme(layer) })
     }
     await update.commit()
+  }
+
+  /** Shows only the chains in `ids` (all chains for null). At least one chain stays shown. */
+  async function showChains(key, ids) {
+    const layer = layers.get(key)
+    if (!layer || layer.kind !== 'structure' || layer.status !== 'ready') return
+    const wanted = ids ? new Set(ids) : null
+    const chains = layer.chains.map((chain) => ({ ...chain, visible: wanted ? wanted.has(chain.id) : true }))
+    if (!chains.some((chain) => chain.visible)) return
+    if (chains.every((chain, index) => chain.visible === layer.chains[index].visible)) return
+    layer.chains = chains
+    emit()
+    const structure = cell(layer.refs.structure)?.obj?.data
+    if (!structure || !cell(layer.refs.filtered)) return
+    await plugin
+      .build()
+      .to(layer.refs.filtered)
+      .update({ bundle: chainBundle(structure, shownChains(layer)), label: 'Shown chains' })
+      .commit()
+    await refreshZones()
   }
 
   // ---------------------------------------------------------------- focus
@@ -647,6 +1146,9 @@ export function createController(plugin, lib) {
       }
     }
     if (!loci) throw new Error(`Residue ${chain} ${resnum} is not in ${layer.label}.`)
+    // A residue in a hidden chain brings its chain back.
+    const hiddenChain = layer.chains.find((entry) => entry.id === String(chain) && !entry.visible)
+    if (hiddenChain) await showChains(layer.key, [...(shownChains(layer) || []), hiddenChain.id])
     if (!layer.visible) await setVisible(layer.key, true)
     plugin.managers.structure.focus.setFromLoci(loci)
     plugin.managers.camera.focusLoci(loci, { durationMs: 250, extraRadius: 4, minRadius: 8 })
@@ -660,13 +1162,15 @@ export function createController(plugin, lib) {
     emit()
     if (!layer.refs.root || !cell(layer.refs.root)) return
     const cells = data().selectQ((q) => q.byRef(layer.refs.root).subtree())
-    muted += 1
-    try {
-      for (const entry of cells) data().updateCellState(entry.transform.ref, { isHidden: !visible })
-    } finally {
-      muted -= 1
+    setHidden(
+      cells.map((entry) => entry.transform.ref),
+      !visible,
+    )
+    if (visible && layer.kind === 'structure') {
+      await applyStyle(layer)
+      await applyParts(layer)
     }
-    if (visible && layer.kind === 'structure') await applyStyle(layer)
+    if (layer.kind === 'structure') enqueue(refreshZones).catch(report)
   }
 
   // --------------------------------------------------------------- remove
@@ -676,11 +1180,13 @@ export function createController(plugin, lib) {
     layers.delete(key)
     emit()
     await deleteRefs(layer)
+    if (layer.kind === 'structure') await refreshZones()
   }
 
   async function clear() {
     layers.forEach((layer) => {
       layer.removing = true
+      releaseZone(layer)
     })
     layers.clear()
     emit()
@@ -691,19 +1197,18 @@ export function createController(plugin, lib) {
   // ---------------------------------------------------------------- queue
   /**
    * Runs a viewer request after the ones before it. Requests (store.showInViewer):
-   *   {kind:'volume', url, label, key?, sigma?, level?, color?, opacity?, format?:'ccp4'|'dscif', entryId?}
+   *   {kind:'volume', url, label, key?, sigma?, level?, color?, opacity?, style?:'surface'|'mesh', format?:'ccp4'|'dscif', entryId?}
    *     sigma is the level in σ above the mean; level is an absolute level used when sigma is absent.
-   *   {kind:'structure', url, label, key?, format?:'pdb'|'mmcif', color?:'chain'|'daq', style?:'cartoon'|'sticks'|'both', daqDomain?, daqColors?}
+   *   {kind:'structure', url, label, key?, format?:'pdb'|'mmcif', color?:'chain'|'daq', style?, daqDomain?, daqColors?}
    *     format defaults to the file name, then the text (mmCIF starts with data_); style defaults to the replaced layer's.
    *   {kind:'focus', key?, chain, resnum, icode?}   key defaults to the newest model
-   *   {kind:'style', key, style:'cartoon'|'sticks'|'both'}
+   *   {kind:'style', key, style}   style is a key of MODEL_STYLES
    *   {kind:'remove', key} | {kind:'clear'}
-   * A request whose key is already shown replaces that layer once the new one loads; a replaced map
-   * keeps its colour and its absolute level.
+   * A request whose key is already shown replaces that layer once the new one loads; a replaced layer
+   * keeps its settings (a map its colour, absolute level, style, and zone; a model its style, colouring, and chains).
    */
   function run(request) {
-    const task = () => {
-      if (disposed) return null
+    return enqueue(() => {
       switch (request.kind) {
         case 'volume':
           return addVolume(request)
@@ -720,10 +1225,30 @@ export function createController(plugin, lib) {
         default:
           throw new Error(`Unknown viewer request: ${request.kind}`)
       }
+    })
+  }
+
+  // ----------------------------------------------------------------- drop
+  /**
+   * Files dropped on the canvas open through the same requests as the rest of the app, so
+   * they become layers. Mol*'s own loader would draw them with no layer to hide or remove,
+   * so it never gets them: other files, Mol* sessions included, are refused.
+   */
+  function openDropped(files) {
+    const refused = []
+    for (const file of files) {
+      const request = dropRequest(file)
+      if (!request) {
+        refused.push(file.name)
+        continue
+      }
+      const url = URL.createObjectURL(file)
+      run({ ...request, url })
+        .catch(report)
+        .finally(() => URL.revokeObjectURL(url))
     }
-    const result = queue.then(task)
-    queue = result.catch(() => {})
-    return result
+    if (refused.length) report(failure(`Could not open ${refused.join(', ')}`, new Error(DROP_HINT)))
+    return true
   }
 
   // ---------------------------------------------------------------- scene
@@ -741,6 +1266,17 @@ export function createController(plugin, lib) {
     const value = parseColor(color)
     if (value === null || !plugin.canvas3d) return
     plugin.canvas3d.setProps({ renderer: { ...plugin.canvas3d.props.renderer, backgroundColor: value } })
+  }
+
+  /**
+   * Draws only `percent` of the scene's depth around the camera's target; 100 draws all of it.
+   * Mol* ties this to the camera, so focusing a residue or resetting the view changes it too.
+   */
+  function setSlab(percent) {
+    if (!plugin.canvas3d || !Number.isFinite(percent)) return
+    const radius = 100 - Math.round(clamp(percent, 1, 100))
+    plugin.canvas3d.setProps({ cameraClipping: { ...plugin.canvas3d.props.cameraClipping, radius } })
+    emit()
   }
 
   /** Mol*'s own panels and viewport buttons, for power users. */
@@ -772,6 +1308,7 @@ export function createController(plugin, lib) {
       if (layer.status !== 'ready' || layer.removing) continue
       if (layer.refs.root && !cell(layer.refs.root)) {
         layers.delete(layer.key)
+        releaseZone(layer)
         changed = true
         continue
       }
@@ -790,9 +1327,11 @@ export function createController(plugin, lib) {
         const sigma = round(Volume.IsoValue.toRelative(iso, layer.stats).relativeValue, 2)
         const opacity = params.type.params.alpha
         const color = params.colorTheme?.name === 'uniform' ? params.colorTheme.params.value : layer.color
-        if (sigma !== layer.sigma || opacity !== layer.opacity || color !== layer.color) {
-          Object.assign(layer, { sigma, opacity, color })
-          layer.applied = { sigma, opacity, color }
+        const visuals = params.type.params.visuals || []
+        const style = visuals.includes(MAP_STYLES.mesh) && !visuals.includes(MAP_STYLES.surface) ? 'mesh' : 'surface'
+        if (sigma !== layer.sigma || opacity !== layer.opacity || color !== layer.color || style !== layer.style) {
+          Object.assign(layer, { sigma, opacity, color, style })
+          layer.applied = { ...layer.applied, sigma, opacity, color, style }
           if (layer.range) layer.range = [Math.min(layer.range[0], sigma), Math.max(layer.range[1], sigma)]
           changed = true
         }
@@ -804,7 +1343,16 @@ export function createController(plugin, lib) {
   if (plugin.layout?.events?.updated) subscriptions.push(plugin.layout.events.updated.subscribe(syncViewportFlags))
   subscriptions.push(data().events.changed.subscribe(syncFromState))
   subscriptions.push(data().events.cell.stateUpdated.subscribe(syncFromState))
+  // Focusing, resetting the view, and Mol*'s own settings all move the slab.
+  const slabMoved = () => {
+    if (snapshot.slab !== currentSlab()) emit()
+  }
+  for (const source of [plugin.canvas3d?.camera?.stateChanged, plugin.events?.canvas3d?.settingsUpdated]) {
+    if (source) subscriptions.push(source.subscribe(slabMoved))
+  }
   if (plugin.layout?.events?.updated) syncViewportFlags()
+  plugin.managers.dragAndDrop?.addHandler(DROP_HANDLER, openDropped)
+  emit()
 
   return {
     subscribe(listener) {
@@ -817,14 +1365,19 @@ export function createController(plugin, lib) {
     setVisible,
     setStructureColor,
     setStructureStyle: (key, style) => run({ kind: 'style', key, style }),
+    setParts: (key, patch) => enqueue(() => setParts(key, patch)),
+    showChains: (key, ids) => enqueue(() => showChains(key, ids)),
     remove: (key) => run({ kind: 'remove', key }),
     clear: () => run({ kind: 'clear' }),
     resetCamera,
     screenshot,
     setBackground,
+    setSlab,
     setControls,
     dispose() {
       disposed = true
+      layers.forEach(releaseZone)
+      plugin.managers.dragAndDrop?.removeHandler(DROP_HANDLER)
       subscriptions.forEach((subscription) => subscription.unsubscribe())
       listeners.clear()
     },
