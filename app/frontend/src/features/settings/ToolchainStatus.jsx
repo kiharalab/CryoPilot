@@ -12,7 +12,7 @@ import { Button, Skeleton } from '../../components/ui'
 const TOOLS = [
   { key: 'pymol', label: 'PyMOL', use: 'Renders maps and models' },
   { key: 'chimerax', label: 'ChimeraX', use: 'Simulates density and computes Q-scores' },
-  { key: 'vesper', label: 'VESPER', use: 'Fits models into maps (ChimeraX bundle)' },
+  { key: 'vesper', label: 'VESPER', use: 'Fits models into maps (built into the program)', optional: true },
   { key: 'phenix', label: 'Phenix', use: 'Real-space refinement and validation', optional: true },
   { key: 'rosetta', label: 'Rosetta', use: 'Density-guided refinement', optional: true },
   { key: 'rosetta_database', label: 'Rosetta database', use: 'Needed by Rosetta', optional: true },

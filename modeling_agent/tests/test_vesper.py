@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,7 +19,7 @@ from test_daq import make_structure
 
 
 ROTATION = [[0, -1, 0], [1, 0, 0], [0, 0, 1]]
-FIT = {"ok": True, "version": "0.24.0", "backend": "cpu", "device": "cpu", "rotations": 4,
+FIT = {"ok": True, "version": "0.31.6", "backend": "cpu", "device": "cpu", "rotations": 4,
        "poses": [{"rotation": ROTATION, "translation": [10, -3, 4], "score": 100, "normalized_score": 2}]}
 
 
@@ -46,7 +48,6 @@ class VesperTests(unittest.TestCase):
     def test_transform_applies_in_physical_coordinates_and_preserves_source(self):
         before = self.model.read_bytes()
         def fake_search(config):
-            self.assertEqual(config["operation"], "vesper_fit")
             self.assertEqual(config["grid_spacing"], 2)
             self.assertTrue(Path(config["fit_map_path"]).is_file())
             data, origin, step = read_mrc(Path(config["map_path"]))
@@ -61,7 +62,7 @@ class VesperTests(unittest.TestCase):
         self.assertFalse(result["model_handedness_changed"])
         self.assertEqual(self.model.read_bytes(), before)
         self.assertTrue(Path(result["result_path"]).exists())
-        self.assertEqual((result["aligner"], result["aligner_version"], result["backend"]), ("VESPER", "0.24.0", "cpu"))
+        self.assertEqual((result["aligner"], result["aligner_version"], result["backend"]), ("VESPER", "0.31.6", "cpu"))
         self.assertEqual(result["placements"][0]["zscore"], 2)
 
     def test_stale_result_not_accepted_after_empty_success(self):
@@ -90,44 +91,77 @@ class VesperTests(unittest.TestCase):
             self.fit()
         self.assertEqual(self.model.read_bytes(), before)
 
-    def test_chimerax_side_runs_vespers_method_and_reports_poses(self):
+    def test_fit_script_runs_vespers_method_and_reports_poses(self):
         import sys
-        import types
-        import chimerax_support
+        import vesper_fit
         calls = []
         def fake_fit(reference, target, **options):
             calls.append((reference, target, options))
             return SimpleNamespace(matrices=np.array([np.eye(3)]), translations=np.array([[1.0, 2.0, 3.0]]),
                                    scores=np.array([7.0], dtype=np.float32), preliminary=(3.0, 2.0),
                                    backend="cuda", device="RTX A400", rotations=4096)
-        package = SimpleNamespace(__version__="0.24.0", fit=fake_fit)
-        engine = types.ModuleType("chimerax.vesper.engine")
-        engine.load, engine.backends = (lambda: package), (lambda: ("cuda", "cpu"))
-        modules = {"chimerax": types.ModuleType("chimerax"), "chimerax.vesper": types.ModuleType("chimerax.vesper"),
-                   "chimerax.vesper.engine": engine}
-        modules["chimerax.vesper"].engine = engine
-        modules["chimerax"].vesper = modules["chimerax.vesper"]
-        with patch.dict(sys.modules, modules):
-            found = chimerax_support.vesper_fit({"map_path": "a.mrc", "fit_map_path": "b.mrc", "contour": .1,
-                                                      "grid_spacing": 2, "angular_step": 30, "top_n": 5,
-                                                      "bandwidth": 4, "cores": 3})
-            version = chimerax_support.vesper_version()
+        core = SimpleNamespace(backends=lambda: "cuda 13.5 sm_75+sm_120, vulkan, cpu",
+                               devices=lambda name: ["RTX A400"] if name == "cuda" else [])
+        package = SimpleNamespace(__version__="0.31.6", fit=fake_fit, _core=core)
+        with patch.dict(sys.modules, {"vesper": package, "vesper._core": core}):
+            found = vesper_fit.fit({"map_path": "a.mrc", "fit_map_path": "b.mrc", "contour": .1,
+                                         "grid_spacing": 2, "angular_step": 30, "top_n": 5,
+                                         "bandwidth": 4, "cores": 3})
+            status = vesper_fit.status()
         self.assertEqual(calls[0][:2], ("a.mrc", "b.mrc"))
         self.assertEqual({key: calls[0][2][key] for key in ("method", "mode", "threshold1", "threshold2", "threads")},
                          {"method": "original", "mode": "V", "threshold1": .1, "threshold2": 0.0, "threads": 3})
         self.assertEqual(found["poses"], [{"rotation": np.eye(3).tolist(), "translation": [1.0, 2.0, 3.0],
                                            "score": 7.0, "normalized_score": 2.0}])
-        self.assertEqual((found["backend"], found["version"]), ("cuda", "0.24.0"))
-        self.assertEqual(version["backends"], ["cuda", "cpu"])
+        self.assertEqual((found["backend"], found["version"]), ("cuda", "0.31.6"))
+        self.assertEqual(status, {"ok": True, "version": "0.31.6", "backends": ["cuda", "vulkan", "cpu"],
+                                  "gpus": {"cuda": ["RTX A400"], "vulkan": []}})
         self.assertEqual(vesper_align.parse_fits(found)[0]["rotation_translation_matrix"][0], [1.0, 0.0, 0.0, 1.0])
+        self.assertEqual(vesper_align.describe(status), "CUDA on RTX A400")
 
-    def test_missing_bundle_names_the_toolshed_install(self):
-        import chimerax_support
-        with patch.dict("sys.modules", {"chimerax": None}):
-            with self.assertRaisesRegex(RuntimeError, "toolshed install VESPER"):
-                chimerax_support.vesper_version()
+    def test_describe_names_the_gpus_vesper_uses(self):
+        describe = vesper_align.describe
+        self.assertEqual(describe({"backends": ["cuda", "vulkan", "cpu"], "gpus": {"cuda": [], "vulkan": ["llvmpipe (LLVM 21) [software]"]}}),
+                         "CPU (no usable GPU)")
+        self.assertEqual(describe({"backends": ["cuda", "vulkan", "cpu"], "gpus": {"cuda": [], "vulkan": ["AMD Radeon", "AMD Radeon"]}}),
+                         "Vulkan on AMD Radeon")
+        self.assertEqual(describe({"backends": ["metal", "cpu"], "gpus": {}}), "Metal")
 
-    @unittest.skipUnless(os.environ.get("CRYOPILOT_TEST_VESPER") == "1", "optional installed VESPER/ChimeraX smoke test")
+    def test_fit_runs_in_its_own_process_and_reports_its_failures(self):
+        import subprocess
+        commands = []
+        def fake_run(command, **kwargs):
+            commands.append(command)
+            self.assertTrue(kwargs["start_new_session"])
+            config = json.loads(Path(command[2]).read_text())
+            self.assertEqual(config["top_n"], 2)
+            return subprocess.CompletedProcess(command, 0, stdout="log line\n" + json.dumps(FIT), stderr="")
+        with patch.object(vesper_align.subprocess, "run", fake_run):
+            result = self.fit(search=vesper_align.run_fit)
+        self.assertEqual(commands[0][:2], [sys.executable, str(vesper_align.FIT_SCRIPT)])
+        self.assertEqual(result["dot_score"], 100)
+        failures = [
+            (subprocess.CompletedProcess([], 1, stdout=json.dumps({"ok": False, "error": "VesperError: no GPU"}), stderr=""),
+             "VESPER failed: VesperError: no GPU"),
+            (subprocess.CompletedProcess([], -11, stdout="", stderr="Segmentation fault"),
+             r"VESPER stopped \(exit code -11\): Segmentation fault"),
+        ]
+        for completed, message in failures:
+            with patch.object(vesper_align.subprocess, "run", lambda command, **kwargs: completed):
+                with self.assertRaisesRegex(RuntimeError, message):
+                    vesper_align.status()
+
+    def test_fit_script_prints_an_error_as_json(self):
+        import contextlib
+        import io
+        import vesper_fit
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = vesper_fit.main(["a", "b"])
+        self.assertEqual(code, 1)
+        self.assertIn("usage", json.loads(output.getvalue())["error"])
+
+    @unittest.skipUnless(os.environ.get("CRYOPILOT_TEST_VESPER") == "1", "optional VESPER and ChimeraX smoke test")
     def test_installed_vesper_recovers_rotated_translated_model(self):
         structure = gemmi.Structure()
         model, chain = gemmi.Model(1), gemmi.Chain("A")
@@ -153,7 +187,7 @@ class VesperTests(unittest.TestCase):
                   tuple(o - 12 * s for o, s in zip(origin, step)), step)
         result = self.fit(candidate_index=1, simulate=tools._simulate_model_map,
                           grid_spacing=1, angular_step=90, top_n=3, bandwidth=2, contour=.01,
-                          search=tools._run_chimerax_support)
+                          search=vesper_align.run_fit)
         fitted = gemmi.read_structure(result["aligned_model"])
         actual = np.array([[a.pos.x, a.pos.y, a.pos.z] for c in fitted[0] for r in c for a in r])
         target_xyz = np.array([[a.pos.x, a.pos.y, a.pos.z] for c in target[0] for r in c for a in r])
@@ -163,7 +197,7 @@ class VesperTests(unittest.TestCase):
         other = vesper_align.align(self.model, self.root / "flipped.mrc", self.root / "fit_flipped",
                                         resolution=3, contour=.01, candidate_index=1, grid_spacing=1,
                                         angular_step=90, top_n=3, bandwidth=2, cores=2,
-                                        simulate=tools._simulate_model_map, search=tools._run_chimerax_support)
+                                        simulate=tools._simulate_model_map, search=vesper_align.run_fit)
         self.assertGreater(result["dot_score"], other["dot_score"])
 
 if __name__ == "__main__":

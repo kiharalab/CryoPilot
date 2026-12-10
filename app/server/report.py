@@ -562,7 +562,7 @@ def _cryozeta_ran_locally(runs: list[dict[str, Any]]) -> bool:
 
 
 def _fit_record(runs: list[dict[str, Any]]) -> dict[str, Any]:
-    """The first alignment result of the session; sessions fitted before VESPER name VESPER."""
+    """The first alignment result of the session."""
     return next((run["output"] for run in runs if isinstance(run["output"], dict) and run["output"].get("aligner")), {})
 
 

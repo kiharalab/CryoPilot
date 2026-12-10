@@ -45,12 +45,11 @@ const SUGGESTIONS = [
 const REQUIRED_TOOLS = [
   ['pymol', 'PyMOL'],
   ['chimerax', 'ChimeraX'],
-  ['vesper', 'VESPER'],
 ]
 
 const FOUND_MAPS_SHOWN = 3
 
-/** "PyMOL", "PyMOL and VESPER", "PyMOL, ChimeraX, and VESPER". */
+/** "PyMOL", "PyMOL and ChimeraX". */
 function joinNames(names) {
   if (names.length < 3) return names.join(' and ')
   return `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}`

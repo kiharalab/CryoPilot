@@ -1,11 +1,10 @@
 """VESPER map-to-map search, with rigid transforms applied to atomic models.
 
-VESPER (https://github.com/kiharalab/VESPER) runs inside ChimeraX as the
-Toolshed bundle (toolshed install VESPER); chimerax_support.py calls its fit with
-VESPER's method and DOT score (method "original", mode "V"). A pose places a point x
-of the simulated model map at M x + t in physical angstrom coordinates, and the model
-was simulated in its own coordinates, so the same transform moves the model:
-target_xyz = M @ source_xyz + t.
+VESPER is part of the compiled CryoPilot program. Each fit runs in a process of its own
+(vesper_fit.py), with VESPER's original method and DOT score (mode "V").
+A pose places a point x of the simulated model map at M x + t in physical angstrom
+coordinates, and the model was simulated in its own coordinates, so the same transform
+moves the model: target_xyz = M @ source_xyz + t.
 """
 from __future__ import annotations
 
@@ -13,6 +12,8 @@ import json
 import hashlib
 import math
 import shutil
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -20,6 +21,59 @@ import gemmi
 import numpy as np
 
 from map_utils import read_mrc, resample_to_1a, write_mrc
+
+
+FIT_SCRIPT = Path(__file__).resolve().with_name("vesper_fit.py")
+FIT_TIMEOUT_SECONDS = 1800
+
+
+def _run_fit_script(arguments: list[str], timeout: float) -> dict:
+    # sys.executable is this Python, or the CryoPilot program itself, which runs the
+    # compiled script when given its path (packaging/cryopilot.py).
+    try:
+        completed = subprocess.run([sys.executable, str(FIT_SCRIPT), *arguments], capture_output=True, text=True,
+                                   timeout=timeout, stdin=subprocess.DEVNULL, start_new_session=True, check=False)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"VESPER did not finish within {timeout:.0f} s.") from exc
+    lines = [line for line in completed.stdout.splitlines() if line.strip()]
+    try:
+        result = json.loads(lines[-1]) if lines else None
+    except ValueError:
+        result = None
+    if not isinstance(result, dict):
+        output = (completed.stdout + completed.stderr).strip()[-2000:] or "no output"
+        raise RuntimeError(f"VESPER stopped (exit code {completed.returncode}): {output}")
+    if result.get("missing"):
+        raise RuntimeError(result["error"])
+    if not result.get("ok"):
+        raise RuntimeError(f"VESPER failed: {result.get('error', 'no reason given')}")
+    return result
+
+
+def describe(found: dict) -> str:
+    """Where VESPER computes, from `status()`: the GPUs of its preferred backend, or the CPU."""
+    gpus = found.get("gpus") or {}
+    # Vulkan also lists software renderers (llvmpipe), which are slower than the CPU backend.
+    hardware = {name: sorted({gpu for gpu in gpus.get(name) or [] if "[software]" not in gpu}) for name in ("cuda", "vulkan")}
+    if hardware["cuda"]:
+        return "CUDA on " + ", ".join(hardware["cuda"])
+    if hardware["vulkan"]:
+        return "Vulkan on " + ", ".join(hardware["vulkan"])
+    if "metal" in found.get("backends", []):
+        return "Metal"
+    return "CPU (no usable GPU)"
+
+
+def run_fit(config: dict) -> dict:
+    """One VESPER fit, configured as `align` writes it, in a process of its own."""
+    config_path = Path(config["output_path"]).with_name("vesper_config.json")
+    config_path.write_text(json.dumps(config))
+    return _run_fit_script([str(config_path)], FIT_TIMEOUT_SECONDS)
+
+
+def status() -> dict:
+    """The VESPER version and its compute backends, as {"version", "backends", "gpus"}."""
+    return _run_fit_script(["--status"], 120)
 
 
 def parse_fits(result: dict) -> list[dict]:
@@ -54,9 +108,9 @@ def transformed_structure(structure, matrix):
 
 def align(model: Path, density: Path, destination: Path, *, resolution: float, contour: float,
           candidate_index: int, grid_spacing: float, angular_step: float, top_n: int,
-          bandwidth: float, cores: int, simulate, search) -> dict:
+          bandwidth: float, cores: int, simulate, search=run_fit) -> dict:
     """Fit one candidate. `simulate(model, output, resolution)` writes the model's density
-    map; `search(config)` runs the VESPER fit in ChimeraX and returns its poses."""
+    map; `search(config)` runs the VESPER fit and returns its poses."""
     if not all(math.isfinite(v) and v > 0 for v in (resolution, grid_spacing, angular_step, bandwidth)):
         raise ValueError("Resolution, grid spacing, angular step and bandwidth must be finite and positive.")
     if not math.isfinite(contour) or not 0.5 <= grid_spacing <= 10 or not 5 <= angular_step <= 90:
@@ -83,7 +137,7 @@ def align(model: Path, density: Path, destination: Path, *, resolution: float, c
         write_mrc(work / "map_unified.mrc", data, origin, step)
         settings = {"resolution_A": resolution, "contour": contour, "grid_spacing_A": grid_spacing,
                     "angular_step_degrees": angular_step, "top_n": top_n, "bandwidth": bandwidth, "cores": cores}
-        found = search({"operation": "vesper_fit", "map_path": str(work / "map_unified.mrc"),
+        found = search({"map_path": str(work / "map_unified.mrc"),
                         "fit_map_path": str(work / "model_density.mrc"), "output_path": str(work / "vesper.json"),
                         "contour": contour, "grid_spacing": grid_spacing, "angular_step": angular_step,
                         "top_n": top_n, "bandwidth": bandwidth, "cores": cores})
@@ -95,7 +149,7 @@ def align(model: Path, density: Path, destination: Path, *, resolution: float, c
             fit["model_path"] = str((destination / filename).resolve())
         shutil.copyfile(work / "placement_000.cif", work / "aligned_model.cif")
         result = {"ok": True, "aligner": "VESPER", "aligner_version": found.get("version"),
-                  "method": "VESPER original (VESPER's search), DOT score",
+                  "method": "VESPER original method, DOT score",
                   "backend": found.get("backend"), "device": found.get("device"),
                   "source_model": str(model), "map_path": str(density), "candidate_index": candidate_index,
                   "source_model_sha256": hashlib.sha256(model.read_bytes()).hexdigest(),

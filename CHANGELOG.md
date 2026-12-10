@@ -3,10 +3,14 @@
 What changed in each CryoPilot release. The website and the app show these notes
 as plain text, so write them for the people who use CryoPilot, without Markdown.
 
+## 0.5.3 - 2026-12-10
+
+- Changed: VESPER, which fits models into maps, is now built into CryoPilot with the NVIDIA CUDA libraries it uses, so you do not need to install anything in ChimeraX for it. It uses an NVIDIA GPU (RTX 20 series or newer, with a driver for CUDA 13) and the CPU otherwise. Settings shows the GPUs it can use. The download is larger: about 500 MB, and about 1.3 GB after the first start.
+
 ## 0.5.2 - 2026-12-08
 
 - New: more ways to look at maps and models in the workbench viewer. Open "More settings" on a layer. A map can show as a surface or a mesh, can show only the density within 1 to 8 Å of the visible models, and can have a second, see-through level for weak density. A model can show as cartoon, sticks, putty, spheres, or a surface. You can colour it by chain, DAQ score or B-factor, pLDDT, secondary structure, rainbow, residue, hydrophobicity, entity, or element, and you can show or hide single chains, ligands, and waters. The Slab button in the toolbar cuts the view to a slice in depth.
-- Changed: the modeling agent fits models into maps with VESPER, which is much faster than VESPER. VESPER is a ChimeraX bundle, so it is no longer inside CryoPilot. Install it once in ChimeraX with "toolshed install VESPER". For an NVIDIA GPU, also run "vesper install cuda" in ChimeraX; without it, VESPER uses the CPU. If you update from an earlier version, do this before your next modeling session. Settings shows whether CryoPilot finds it.
+- Changed: the modeling agent fits models into maps with a faster VESPER, which needed a separate installation in ChimeraX. 0.5.3 builds it into CryoPilot.
 - Fixed: a map or model file dropped on the viewer now appears in the layer list, so you can hide or remove it. The viewer opens .mrc, .map, and .ccp4 maps and .pdb, .cif, and .bcif models, and it tells you when it cannot open a file.
 - The experimental processing guide now asks for templates that show at least two views of the particle, and it checks the template picks in 2D before 3D.
 

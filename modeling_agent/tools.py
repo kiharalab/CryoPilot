@@ -669,7 +669,7 @@ def _chimerax_executable():
         if candidates:
             return _validated_chimerax_executable(candidates[-1])
     raise RuntimeError(
-        "ChimeraX is required for model-density simulation, VESPER fitting, and Q-score calculation. "
+        "ChimeraX is required for model-density simulation and Q-score calculation. "
         "Load its module or set CHIMERAX_EXECUTABLE to the noninteractive binary."
     )
 
@@ -704,13 +704,6 @@ def _run_chimerax_support(config):
         return result
 
 
-def vesper_status():
-    """The VESPER bundle in ChimeraX: its version and the compute backends it has."""
-    with tempfile.TemporaryDirectory(prefix="vesper_check_") as temporary:
-        return _run_chimerax_support({"operation": "vesper_version",
-                                      "output_path": str(Path(temporary) / "version.json")})
-
-
 def _simulate_model_map(model, output, resolution):
     return _run_chimerax_support({"operation": "simulate", "model_path": str(model),
                                  "output_path": str(output), "resolution": resolution})
@@ -722,8 +715,7 @@ def _align_model(model_path, map_path, output_dir, resolution, contour, candidat
         _workspace_path(model_path, must_exist=True), _workspace_path(map_path, must_exist=True),
         _workspace_path(output_dir), resolution=resolution, contour=contour,
         candidate_index=candidate_index, grid_spacing=grid_spacing, angular_step=angular_step,
-        top_n=top_n, bandwidth=bandwidth, cores=cores, simulate=_simulate_model_map,
-        search=_run_chimerax_support)
+        top_n=top_n, bandwidth=bandwidth, cores=cores, simulate=_simulate_model_map)
     return json.dumps(result, indent=2)
 
 
@@ -738,7 +730,7 @@ def align_model_to_map(model_path: str, map_path: str, resolution: float, contou
     DOT scores and alternative placements. When comparing the two map hands, fit with
     the same settings to both; the best placement's DOT score and Z-score in each hand
     are the main handedness evidence from a reference structure. ChimeraX
-    generates the simulated map; VESPER performs the alignment with VESPER's search. ChimeraX fitmap (from
+    generates the simulated map; VESPER searches the placement. ChimeraX fitmap (from
     bash, `chimerax --nogui --offscreen --exit script.cxc`) is an alternative for local
     rigid-body fitting of a model that is already roughly placed.
 

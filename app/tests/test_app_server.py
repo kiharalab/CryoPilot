@@ -139,7 +139,7 @@ def test_modeling_request_lists_workspace_inputs():
 
 
 def test_modeling_toolchain_reports_agent_resolution(monkeypatch):
-    probe = {"pymol": {"ok": True, "path": "/opt/pymol/bin/pymol"}, "chimerax": {"ok": False, "error": "missing"}, "vesper": {"ok": True, "path": "0.24.0 in ChimeraX (cpu)"}}
+    probe = {"pymol": {"ok": True, "path": "/opt/pymol/bin/pymol"}, "chimerax": {"ok": False, "error": "missing"}, "vesper": {"ok": True, "path": "0.31.6, built in (cpu)"}}
 
     def fake_run(command, **kwargs):
         assert kwargs["start_new_session"] and kwargs["stdin"] is modeling_toolchain.subprocess.DEVNULL
