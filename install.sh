@@ -31,7 +31,7 @@
 
 set -eu
 
-LATEST=0.5.2
+LATEST=0.5.3
 DOWNLOADS=https://kiharalab.org/CryoPilot/app
 INSTALL_COUNT=https://cryopilot.vercel.app/api/installs
 
@@ -153,9 +153,9 @@ main() {
     if [ "$questions" = 1 ]; then
         say "This installs CryoPilot $version. Press Enter to keep the answer in brackets."
         say ""
-        install_dir=$(ask_folder "Folder for the program (about 280 MB)" "$install_dir")
+        install_dir=$(ask_folder "Folder for the program (about 500 MB)" "$install_dir")
         bin_dir=$(ask_folder "Folder for the cryopilot command" "$bin_dir")
-        cache_dir=$(ask_folder "Folder that the first start unpacks into (about 780 MB)" "$cache_dir")
+        cache_dir=$(ask_folder "Folder that the first start unpacks into (about 1.3 GB)" "$cache_dir")
     fi
 
     case ":$PATH:" in
@@ -197,7 +197,7 @@ main() {
     work=$(mktemp -d "$install_dir/.install.XXXXXX") || die "cannot write to $install_dir."
     trap 'rm -rf "$work"' EXIT
 
-    say "Downloading CryoPilot $version ($binary, about 280 MB)..."
+    say "Downloading CryoPilot $version ($binary, about 500 MB)..."
     fetch "$url" "$work/$binary" || die "the download from $url failed."
     if command -v sha256sum >/dev/null 2>&1; then
         fetch "$url.sha256" "$work/$binary.sha256" 2>/dev/null || die "the checksum download failed."
@@ -249,7 +249,7 @@ EOF
 
     say ""
     say "Start CryoPilot with:  $command"
-    say "The first start unpacks the program (about 780 MB) into $(short "$cache_dir")/."
+    say "The first start unpacks the program (about 1.3 GB) into $(short "$cache_dir")/."
     if [ "$kind" = upgrade ]; then
         say "A CryoPilot that is already running keeps the old version until you restart it."
     fi
