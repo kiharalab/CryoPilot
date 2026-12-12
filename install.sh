@@ -31,7 +31,7 @@
 
 set -eu
 
-LATEST=0.5.3
+LATEST=0.6.0
 DOWNLOADS=https://kiharalab.org/CryoPilot/app
 INSTALL_COUNT=https://cryopilot.vercel.app/api/installs
 
@@ -155,7 +155,7 @@ main() {
         say ""
         install_dir=$(ask_folder "Folder for the program (about 500 MB)" "$install_dir")
         bin_dir=$(ask_folder "Folder for the cryopilot command" "$bin_dir")
-        cache_dir=$(ask_folder "Folder that the first start unpacks into (about 1.3 GB)" "$cache_dir")
+        cache_dir=$(ask_folder "Folder that the first start unpacks into (about 1.1 GB)" "$cache_dir")
     fi
 
     case ":$PATH:" in
@@ -249,7 +249,7 @@ EOF
 
     say ""
     say "Start CryoPilot with:  $command"
-    say "The first start unpacks the program (about 1.3 GB) into $(short "$cache_dir")/."
+    say "The first start unpacks the program (about 1.1 GB) into $(short "$cache_dir")/."
     if [ "$kind" = upgrade ]; then
         say "A CryoPilot that is already running keeps the old version until you restart it."
     fi
