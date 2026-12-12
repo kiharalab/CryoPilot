@@ -410,6 +410,26 @@ class AppStore:
             for row in rows
         ]
 
+    def delete_modeling_event(self, session_id: str, event_id: int) -> bool:
+        """Remove one modeling event, such as a message that was never delivered."""
+
+        with self._lock:
+            cursor = self._connection.execute(
+                "DELETE FROM modeling_events WHERE session_id = ? AND id = ?", (session_id, event_id)
+            )
+        return cursor.rowcount > 0
+
+    def has_modeling_event(self, session_id: str, kinds: tuple[str, ...]) -> bool:
+        """Whether the session has at least one modeling event of one of these kinds."""
+
+        marks = ", ".join("?" for _ in kinds)
+        with self._lock:
+            row = self._connection.execute(
+                f"SELECT 1 FROM modeling_events WHERE session_id = ? AND kind IN ({marks}) LIMIT 1",
+                (session_id, *kinds),
+            ).fetchone()
+        return row is not None
+
     # ------------------------------------------------------------ console log
     def append_console_line(self, session_id: str, stream: str, text: str) -> dict[str, Any]:
         now = utcnow()

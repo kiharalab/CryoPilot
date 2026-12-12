@@ -10,7 +10,8 @@ import { Markdown } from '../../components/Markdown'
 import { IconButton } from '../../components/ui'
 import { attachmentChip } from '../attachments/AttachMenu'
 import { useChat } from './context'
-import { showFileInViewer, viewerKind, workspaceRelative } from './tools'
+import { inputPath, viewerKind } from './paths'
+import { showFileInViewer } from './tools'
 
 // ------------------------------------------------------------ long text
 // Literal class names so Tailwind generates them.
@@ -38,7 +39,7 @@ const INPUT_ICONS = { 'Density map': Layers, Model: Atom, 'Sequence (FASTA)': Dn
 function InputChip({ input }) {
   const { projectId, workspace } = useChat()
   const Icon = INPUT_ICONS[input.label] || FileText
-  const rel = workspaceRelative(input.path, workspace)
+  const rel = inputPath(input.path, workspace)
   const viewable = rel && viewerKind(rel)
   const title = [input.label, input.detail].filter(Boolean).join(': ')
   const content = (
@@ -259,12 +260,12 @@ export const TaskMessage = memo(function TaskMessage({ block }) {
 
 // ----------------------------------------------------------------- prose
 /** The agent's words. `final` marks the closing answer of a turn, which gets copy and time actions. */
-export const Prose = memo(function Prose({ block, final = false, streaming = false }) {
+export const Prose = memo(function Prose({ block, final = false }) {
   const [copied, copy] = useCopy()
   return (
     <div className="group/prose">
       <Markdown>{block.text}</Markdown>
-      {final && !streaming ? (
+      {final ? (
         <div className="-ml-1 mt-1 flex h-6 items-center gap-1 opacity-0 transition-opacity group-hover/prose:opacity-100 focus-within:opacity-100">
           <IconButton icon={copied ? Check : Copy} label={copied ? 'Copied' : 'Copy'} size="xs" onClick={() => copy(block.text)} />
           {block.at ? <span className="text-xs text-faint">{formatTime(block.at)}</span> : null}

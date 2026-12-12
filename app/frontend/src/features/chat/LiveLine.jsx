@@ -10,6 +10,7 @@ import { useNow } from '../../hooks/useNow'
 import { Button, StatusDot } from '../../components/ui'
 import { useSettled } from '../mascot/Mascot'
 import { useMascot } from '../mascot/mood'
+import { runningLabel } from './transcriptModel'
 
 const JOB_POLL_MS = 15000
 const ACTIVE_JOB_STATES = new Set(['queued', 'launched', 'started', 'running', 'waiting'])
@@ -21,15 +22,6 @@ const LONG_MODEL_WAIT_S = 10 * 60
 const FORCE_STOP_AFTER_S = 20
 const JOB_DOTS = { started: 'running' }
 const JOB_VERBS = { queued: 'queued', launched: 'launching', started: 'running', running: 'running', waiting: 'waiting for input' }
-
-/** The end of a streaming text, starting at a word, so the line shows what is being written now. */
-function tail(text, limit = 360) {
-  const value = String(text || '').trim()
-  if (value.length <= limit) return value
-  const cut = value.slice(value.length - limit)
-  const space = cut.indexOf(' ')
-  return `…${space > 0 && space < 40 ? cut.slice(space + 1) : cut}`
-}
 
 function secondsSince(value, now) {
   const at = toDate(value)?.getTime()
@@ -97,9 +89,9 @@ function JobLine({ job, now }) {
 }
 
 /**
- * sessionId, kind, state, detail, since (turn start, ms), stepPending, modelSince (when the
- * last thing in the transcript happened), reasoning and answer (streaming text), stopping,
- * connected, limitReached, onForceStop.
+ * sessionId, kind, state, detail, since (turn start, ms), step (the innermost step under way,
+ * from pendingStep, or null), modelSince (when the last thing in the transcript happened),
+ * stopping, connected, limitReached, onForceStop.
  */
 export function LiveLine({
   sessionId,
@@ -107,10 +99,8 @@ export function LiveLine({
   state,
   detail,
   since,
-  stepPending = false,
+  step = null,
   modelSince = null,
-  reasoning = '',
-  answer = '',
   stopping = false,
   connected = true,
   limitReached = false,
@@ -133,7 +123,8 @@ export function LiveLine({
   }
 
   const turn = since ? Math.max(0, (now - since) / 1000) : null
-  const waitingForModel = state === 'running' && !stepPending && !reasoning && !answer && !stopping && connected
+  const stepPending = Boolean(step)
+  const waitingForModel = state === 'running' && !stepPending && !stopping && connected
   const modelWait = waitingForModel ? secondsSince(modelSince, now) : null
 
   // The mascot (beside the CryoPilot name, not here) shows the P while the agent starts,
@@ -151,13 +142,9 @@ export function LiveLine({
     // Starting up: the agent says exactly what it is doing.
     label = detail || stateLabel(state)
     mood = 'logo'
-  } else if (reasoning) {
-    label = 'Thinking'
-    mood = 'thinking'
-  } else if (answer) {
-    label = 'Writing'
   } else if (stepPending) {
-    label = jobs.length ? 'Waiting for CryoSPARC' : 'Running this step'
+    // The modeling agent names the step, inside a code step or a sub-agent if need be.
+    label = kind === 'modeling' ? runningLabel(step) : jobs.length ? 'Waiting for CryoSPARC' : 'Running this step'
   } else {
     label = 'Waiting for the model'
     mood = 'thinking'
@@ -196,7 +183,6 @@ export function LiveLine({
           ))}
         </div>
       ) : null}
-      {reasoning ? <p className="ml-[15px] whitespace-pre-wrap break-words text-sm leading-relaxed text-faint">{tail(reasoning)}</p> : null}
     </div>
   )
 }

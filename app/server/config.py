@@ -3,7 +3,8 @@
 Everything the app persists lives under ``APP_HOME`` (``~/.cryopilot/app`` by
 default). The reconstruction agent keeps using the harness session database
 (``~/.cryopilot/sessions.sqlite3`` by default) so sessions started from the
-terminal and from the web app are interchangeable.
+terminal and from the web app are interchangeable. The modeling agent keeps
+its conversations in a database of the same kind under ``APP_HOME``.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ DRIVERS_DIR = APP_DIR / "server" / "drivers"
 APP_HOME = Path(os.environ.get("CRYOPILOT_APP_HOME", "~/.cryopilot/app")).expanduser()
 PROJECTS_DIR = APP_HOME / "projects"
 APP_DB_PATH = APP_HOME / "app.sqlite3"
-MODELING_MEMORY_DB = APP_HOME / "modeling_sessions.sqlite3"
+MODELING_SESSION_DB = APP_HOME / "modeling_harness.sqlite3"
 HARNESS_SESSION_DB = Path(
     os.environ.get("CRYOPILOT_SESSION_DB", "~/.cryopilot/sessions.sqlite3")
 ).expanduser()

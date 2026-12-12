@@ -135,7 +135,7 @@ class PhenixTests(unittest.TestCase):
                 (out / "m_ss_real_space_refined_000.cif").write_text("refined")
                 return SimpleNamespace(returncode=0, stdout="done", stderr="")
             with patch.object(refinement, "phenix_executable", return_value="phenix.real_space_refine"), \
-                 patch.object(refinement.subprocess, "run", side_effect=fake_run):
+                 patch.object(refinement.process_group, "run", side_effect=fake_run):
                 result = refinement.refine_phenix(root / "m.cif", root / "map.mrc", 3.1, out,
                                                   run="minimization_global+morphing+adp",
                                                   extra_parameters=["secondary_structure.enabled=True"], label="ss")
@@ -151,7 +151,7 @@ class PhenixTests(unittest.TestCase):
                 (out / "m_rsr_real_space_refined_000.cif").write_text("refined")
                 return SimpleNamespace(returncode=0, stdout="", stderr="")
             with patch.object(refinement, "phenix_executable", return_value="phenix.real_space_refine"), \
-                 patch.object(refinement.subprocess, "run", side_effect=fake_run):
+                 patch.object(refinement.process_group, "run", side_effect=fake_run):
                 refinement.refine_phenix(root / "m.cif", root / "map.mrc", 3.0, out)
                 with self.assertRaisesRegex(ValueError, "Unknown run steps"):
                     refinement.refine_phenix(root / "m.cif", root / "map.mrc", 3.0, out, run="minimization_global+magic")
@@ -162,7 +162,7 @@ class PhenixTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             with patch.object(refinement, "phenix_executable", return_value="phenix.real_space_refine"), \
-                 patch.object(refinement.subprocess, "run",
+                 patch.object(refinement.process_group, "run",
                               return_value=SimpleNamespace(returncode=1, stdout="", stderr="Sorry: bad map")):
                 with self.assertRaisesRegex(RuntimeError, "bad map"):
                     refinement.refine_phenix(root / "m.cif", root / "map.mrc", 3.0, root / "rsr")
@@ -188,7 +188,7 @@ class RosettaTests(unittest.TestCase):
                 return SimpleNamespace(returncode=0, stdout="ok", stderr="")
             with patch.object(refinement, "rosetta_scripts_executable", return_value="rosetta_scripts"), \
                  patch.object(refinement, "rosetta_database", return_value="/db"), \
-                 patch.object(refinement.subprocess, "run", side_effect=fake_run):
+                 patch.object(refinement.process_group, "run", side_effect=fake_run):
                 result = refinement.refine_rosetta(root / "model.cif", root / "map.mrc", 3.0, out)
                 torsion = refinement.refine_rosetta(root / "model.cif", root / "map.mrc", 3.0, out, cartesian=False)
             self.assertFalse(torsion["cartesian"])

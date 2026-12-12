@@ -1,26 +1,57 @@
 #!/usr/bin/env python3
 """Long-lived driver for the cryo-EM modeling agent.
 
-Runs inside the modeling agent's virtual environment, keeps conversation
-memory in an openai-agents ``SQLiteSession`` so turns build on each other, and
-streams reasoning summaries, tool calls, tool results, and the answer as JSON
-events on stdout.
+Runs the modeling harness (a recursive language model over a persistent Python
+namespace) in this process, one turn per ``message`` command, and writes its
+steps as JSON events on stdout. The harness keeps the conversation in a
+``SessionStore`` database, so a new process can resume a session by its id.
 
 Usage:
-    modeling_driver.py --session-id ID --memory-db PATH --workspace REL_DIR [--model M] [--effort E]
+    modeling_driver.py --session-db PATH --workspace DIR --model M [--effort E] [--max-turns N]
+    modeling_driver.py --session-db PATH --resume HARNESS_SESSION_ID [--max-turns N]
+
+``--workspace`` is relative to the modeling sandbox (MODELING_AGENT_SANDBOX)
+or absolute inside it. API keys and the CryoZeta password come from the
+environment; the driver moves them out of ``os.environ`` before agent code runs.
+
+Stop (SIGINT):
+    During a turn it stops the turn. A Stop that arrives while no turn runs
+    (while the driver starts, or between turns) is held until the next message
+    is taken from the queue. That message is answered with
+    ``user_turn_accepted`` and ``turn_end`` "interrupted", without running, if
+    it was received before the driver was ready, before the Stop, or at most
+    STOP_GRACE_SECONDS after the Stop. Otherwise it runs. Either way the held
+    Stop is then forgotten, so a Stop while idle with no message on the way
+    has no effect.
+
+SIGTERM ends the process groups of the commands the modeling functions run
+(process_group.run), ends the running turn the way Stop does, and exits.
+Programs started on purpose in their own session outside process_group, such
+as a local CryoZeta job runner, keep running.
 """
 
 from __future__ import annotations
 
-import argparse
-import asyncio
-import json
-import os
 import signal
-import sys
-import traceback
-from pathlib import Path
-from typing import Any
+import time
+
+# Installed before the slow imports below, so a Stop sent while the driver
+# starts is held instead of killing it.
+STOP_GRACE_SECONDS = 0.5
+_held_stop = {"at": None, "ready_at": None}
+
+
+def _hold_stop(signum, frame) -> None:
+    _held_stop["at"] = time.monotonic()
+
+
+signal.signal(signal.SIGINT, _hold_stop)
+
+import argparse  # noqa: E402
+import os  # noqa: E402
+import sys  # noqa: E402
+import traceback  # noqa: E402
+from pathlib import Path  # noqa: E402
 
 DRIVER_DIR = Path(__file__).resolve().parent
 REPO_ROOT = DRIVER_DIR.parent.parent.parent
@@ -37,251 +68,285 @@ from protocol import CommandReader, Emitter, RunGate, redirect_stdout_to_stderr 
 emitter = Emitter()
 redirect_stdout_to_stderr()
 
-from agents import Agent, ModelSettings, RunHooks, Runner, SQLiteSession  # noqa: E402
-from agents.items import ToolCallItem, ToolCallOutputItem  # noqa: E402
-from openai.types.responses import (  # noqa: E402
-    ResponseCompletedEvent,
-    ResponseReasoningSummaryTextDeltaEvent,
-    ResponseReasoningSummaryTextDoneEvent,
-    ResponseTextDeltaEvent,
-)
+import llm_client  # noqa: E402
+import modeling_harness  # noqa: E402
+import process_group  # noqa: E402
+from session_store import SessionNotFoundError, SessionStore  # noqa: E402
 
-from agent_models import agent_model, api_key_name  # noqa: E402
-from llm_client import usage_record  # noqa: E402
-from prompts import SYSTEM_PROMPT  # noqa: E402
-from tools import ALL_TOOLS, ROOT  # noqa: E402
+PROVIDER_NAMES = {"openai": "OpenAI", "anthropic": "Anthropic", "gemini": "Gemini"}
+ERROR_LIMIT = 1200
+# Credential values taken out of the environment; never shown in an event.
+SECRET_VALUES: list[str] = []
 
-os.chdir(ROOT)
 
-TRACE_LIMIT = 12_000
+class StartError(RuntimeError):
+    """The session cannot start; the message is for the user."""
+
+
+_turn = {"running": False, "terminating": False}
+# Seconds between checks for SIGTERM while waiting for a command.
+IDLE_POLL_SECONDS = 0.5
+
+
+def _on_sigterm(signum, frame) -> None:
+    first = not _turn["terminating"]
+    _turn["terminating"] = True
+    if not first:
+        return
+    # The server sends SIGTERM when Stop did not end the driver, so the
+    # commands are ended here first, not left to the turn's own cleanup. Only
+    # groups process_group started go; detached CryoZeta runners keep running.
+    process_group.end_running_groups()
+    if _turn["running"]:
+        raise KeyboardInterrupt  # the turn ends; then the loop exits
 
 
 def status(state: str, detail: str = "") -> None:
     emitter.emit("status", state=state, detail=detail)
 
 
-gate = RunGate(status)
-
-
-class GateHooks(RunHooks):
-    """Holds each model request while the app has paused the run."""
-
-    async def on_llm_start(self, context: Any, agent: Any, system_prompt: Any, input_items: Any) -> None:
-        await gate.hold_async()
-
-
-def report_usage(response: Any) -> None:
-    record = usage_record(getattr(response, "usage", None), getattr(response, "model", None))
-    if record is not None:
-        emitter.emit("usage", **record)
-
-
 def log(text: str) -> None:
-    print(text, file=sys.stderr, flush=True)
+    # Harness events can arrive while agent code has stdout and stderr redirected.
+    print(text, file=sys.__stderr__, flush=True)
 
 
-def _truncate(value: str, limit: int = TRACE_LIMIT) -> str:
-    text = value.strip()
-    if len(text) <= limit:
-        return text
-    return text[:limit] + f"… [{len(text) - limit} characters omitted]"
+def fail(message: str) -> None:
+    message = modeling_harness.redact_text(message, SECRET_VALUES)
+    status("error", message)
+    emitter.emit("error", message=message)
 
 
-def _parse_arguments(raw: Any) -> Any:
-    if isinstance(raw, str):
-        try:
-            return json.loads(raw)
-        except json.JSONDecodeError:
-            return raw
-    return raw
+def parse_args(argv=None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--session-db", required=True, help="SessionStore database of the modeling sessions.")
+    parser.add_argument("--workspace", help="Project workspace for a new session.")
+    parser.add_argument("--model", help="Model for a new session.")
+    parser.add_argument("--effort", default="high", help="Reasoning effort for a new session.")
+    parser.add_argument("--resume", help="Harness session id to resume.")
+    parser.add_argument("--max-turns", type=int, default=None, help="Model requests of the root agent per message.")
+    return parser.parse_args(argv)
 
 
-def _format_tool_output(output: Any) -> dict[str, Any]:
-    """Return a JSON-safe view of a tool result, keeping images as data URLs."""
+def sandbox_root() -> Path:
+    import tools
 
-    if isinstance(output, str):
-        return {"text": _truncate(output), "images": []}
-    if isinstance(output, list):
-        texts: list[str] = []
-        images: list[str] = []
-        for entry in output:
-            entry_type = getattr(entry, "type", None)
-            if entry_type == "image":
-                url = getattr(entry, "image_url", None)
-                if isinstance(url, str) and url.startswith("data:"):
-                    images.append(url)
-            elif entry_type == "text":
-                texts.append(str(getattr(entry, "text", "")))
-            else:
-                texts.append(f"<{type(entry).__name__}>")
-        return {"text": _truncate("\n".join(part for part in texts if part)), "images": images}
-    return {"text": _truncate(str(output)), "images": []}
+    return tools.ROOT
 
 
-class EventTrace:
-    def __init__(self) -> None:
-        self.reasoning_buffer = ""
-        self.answer_buffer = ""
-        self.tool_names: dict[str, str] = {}
-        self.answer_streamed = False
-
-    def reasoning_delta(self, delta: str) -> None:
-        self.reasoning_buffer += delta
-        emitter.emit("delta", channel="reasoning", text=delta)
-
-    def reasoning_done(self) -> None:
-        text = self.reasoning_buffer.strip()
-        self.reasoning_buffer = ""
-        if text:
-            emitter.emit("reasoning", text=text)
-
-    def tool_called(self, item: ToolCallItem) -> None:
-        self.reasoning_done()
-        self.commentary_done()
-        name = item.tool_name or "unknown_tool"
-        if item.call_id:
-            self.tool_names[item.call_id] = name
-        arguments = getattr(item.raw_item, "arguments", None)
-        if isinstance(item.raw_item, dict):
-            arguments = item.raw_item.get("arguments", arguments)
-        emitter.emit(
-            "tool_call",
-            name=name,
-            call_id=item.call_id,
-            arguments=_parse_arguments(arguments or "{}"),
-        )
-
-    def tool_output(self, item: ToolCallOutputItem) -> None:
-        name = self.tool_names.get(item.call_id or "", "tool")
-        emitter.emit("tool_output", name=name, call_id=item.call_id, **_format_tool_output(item.output))
-
-    def answer_delta(self, delta: str) -> None:
-        self.reasoning_done()
-        self.answer_streamed = True
-        self.answer_buffer += delta
-        emitter.emit("delta", channel="answer", text=delta)
-
-    def commentary_done(self) -> None:
-        # Text the model wrote before a tool call stays there, apart from the final answer.
-        text = self.answer_buffer.strip()
-        self.answer_buffer = ""
-        if text:
-            emitter.emit("answer", text=text)
-
-    def finish(self, final_output: str) -> None:
-        self.reasoning_done()
-        text = self.answer_buffer.strip() or final_output.strip()
-        self.answer_buffer = ""
-        emitter.emit("answer", text=text)
-
-
-def build_agent(model: str, effort: str, workspace: str) -> Agent:
-    instructions = (
-        f"{SYSTEM_PROMPT}\n\n"
-        f"Agent root directory: {ROOT}\n"
-        f"Project workspace (relative to the agent root): {workspace}/\n"
-        "Read inputs from and write every artifact into that project workspace, "
-        "using paths such as "
-        f"'{workspace}/outputs/daq' and '{workspace}/outputs/render.png'."
-    )
-    return Agent(
-        name="Cryo-EM modeling agent",
-        instructions=instructions,
-        model=agent_model(model),
-        model_settings=ModelSettings(reasoning={"effort": effort, "summary": "detailed"}),
-        tools=ALL_TOOLS,
-    )
-
-
-async def run_turn(agent: Agent, session: SQLiteSession, request: str, max_turns: int) -> None:
-    status("running", "Agent is working")
-    trace = EventTrace()
+def resolve_workspace(root: Path, given: str) -> Path:
+    path = Path(given).expanduser()
+    workspace = (path if path.is_absolute() else root / path).resolve()
     try:
-        stream = Runner.run_streamed(agent, request, session=session, max_turns=max_turns, hooks=GateHooks())
-        async for event in stream.stream_events():
-            if event.type == "raw_response_event":
-                data = event.data
-                if isinstance(data, ResponseReasoningSummaryTextDeltaEvent):
-                    trace.reasoning_delta(data.delta)
-                elif isinstance(data, ResponseReasoningSummaryTextDoneEvent):
-                    trace.reasoning_done()
-                elif isinstance(data, ResponseTextDeltaEvent):
-                    trace.answer_delta(data.delta)
-                elif isinstance(data, ResponseCompletedEvent):
-                    report_usage(data.response)
-            elif event.type == "run_item_stream_event":
-                if event.name == "tool_called" and isinstance(event.item, ToolCallItem):
-                    trace.tool_called(event.item)
-                elif event.name == "tool_output" and isinstance(event.item, ToolCallOutputItem):
-                    trace.tool_output(event.item)
-        trace.finish(str(stream.final_output or ""))
-    except asyncio.CancelledError:
-        trace.reasoning_done()
-        status("interrupted", "Stopped")
-        emitter.emit("turn_end", outcome="interrupted")
-        return
+        workspace.relative_to(root)
+    except ValueError:
+        raise StartError(f"The workspace {workspace} is outside the modeling folder {root}.")
+    workspace.mkdir(parents=True, exist_ok=True)
+    return workspace
+
+
+def connect(provider: str, effort: str | None):
+    """The model client. It reads its API key now, before the key leaves the environment."""
+
+    key_name = llm_client.API_KEY_NAMES.get(provider)
+    if key_name and not os.environ.get(key_name, "").strip():
+        label = PROVIDER_NAMES.get(provider, provider)
+        raise StartError(f"{key_name} is not set. Add your {label} API key in Settings, then send the message again.")
+    return llm_client.connect(provider, reasoning_effort=effort)
+
+
+def open_new(args, store: SessionStore, gate: RunGate):
+    if not args.workspace or not args.model:
+        raise StartError("A new session needs --workspace and --model.")
+    provider = llm_client.provider_for_model(args.model)
+    effort = None if provider == "ollama" else (args.effort or None)
+    client = connect(provider, effort)
+    root = sandbox_root()
+    workspace = resolve_workspace(root, args.workspace)
+    secrets = modeling_harness.scrub_environment()
+    session_id = modeling_harness.new_session(
+        store, model=args.model, provider=provider, reasoning_effort=effort, root=root, workspace=workspace
+    )
+    emitter.emit("session", harness_session_id=session_id)
+    return build_harness(client, args.model, store, session_id, root, workspace, secrets, gate)
+
+
+def open_resumed(args, store: SessionStore, gate: RunGate):
+    try:
+        session = store.get_session(args.resume)
+    except SessionNotFoundError:
+        raise StartError(
+            "The saved conversation of this session was not found. Start a new modeling session in this "
+            "project; it uses the same files."
+        )
+    emitter.emit("session", harness_session_id=session.id)
+    manifest = session.manifest if isinstance(session.manifest, dict) else {}
+    root = Path(manifest.get("root") or sandbox_root())
+    workspace = Path(manifest.get("workspace") or root)
+    workspace.mkdir(parents=True, exist_ok=True)
+    effort = (session.reasoning or {}).get("effort") if isinstance(session.reasoning, dict) else None
+    client = connect(session.provider, effort)
+    secrets = modeling_harness.scrub_environment()
+    return build_harness(client, session.model, store, session.id, root, workspace, secrets, gate)
+
+
+def build_harness(client, model, store, session_id, root, workspace, secrets, gate):
+    SECRET_VALUES.extend(value for value in secrets.values() if value)
+    status("initializing", "Preparing the modeling functions")
+    return modeling_harness.ModelingHarness(
+        client=client,
+        model=model,
+        store=store,
+        session_id=session_id,
+        root=root,
+        workspace=workspace,
+        emit=forward,
+        before_model_request=gate.hold,
+        secrets=secrets,
+    )
+
+
+_forwarded_calls: set[str] = set()
+_closed_calls: set[str] = set()
+
+
+def forward(event: str, **payload) -> None:
+    """Harness events go to the app as they are, except that a step's result is
+    sent once: only the first ``tool_output`` after the ``tool_call`` of its
+    ``call_id``, and none for a call that was not sent."""
+
+    if event == "tool_call":
+        call_id = str(payload.get("call_id"))
+        _forwarded_calls.add(call_id)
+        _closed_calls.discard(call_id)  # an id used again opens a new step
+    elif event == "tool_output":
+        call_id = str(payload.get("call_id"))
+        if call_id not in _forwarded_calls or call_id in _closed_calls:
+            return
+        _closed_calls.add(call_id)
+    emitter.emit(event, **payload)
+
+
+def turn_limit_message(limit) -> str:
+    turns = "1 turn" if limit == 1 else f"{limit} turns"
+    return (
+        f"The agent reached its limit of {turns} for this message and stopped. Send a message to let it "
+        "continue. Maximum turns in Settings sets this limit for new sessions."
+    )
+
+
+def run_turn(harness, content: str) -> None:
+    """One user message. Stop (SIGINT) reaches the harness only while it runs."""
+
+    status("running", "Agent is working")
+    result = None
+    _turn["running"] = True
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        if _held_stop["at"] is not None:  # a Stop between the check and the handler switch
+            _held_stop["at"] = None
+            raise KeyboardInterrupt
+        result = harness.run_turn(content)
+    except KeyboardInterrupt:
+        pass  # a Stop that landed just before or after the harness ran
     except Exception as exc:
         log(traceback.format_exc())
-        trace.reasoning_done()
-        status("error", _truncate(str(exc), 800))
-        emitter.emit("error", message=_truncate(str(exc), 800))
-        emitter.emit("turn_end", outcome="error")
-        return
-    status("idle", "Waiting for your next message")
-    emitter.emit("turn_end", outcome="completed")
+        result = modeling_harness.TurnResult("error", f"{type(exc).__name__}: {exc}")
+    finally:
+        signal.signal(signal.SIGINT, _hold_stop)
+        _turn["running"] = False
+    if result is None:
+        result = modeling_harness.TurnResult("interrupted", "Stopped by the user.")
+    finish_turn(result)
 
 
-async def main_async(args: argparse.Namespace) -> int:
-    key_name = api_key_name(args.model)
-    if not os.environ.get(key_name, "").strip():
-        status("error", f"{key_name} is not set")
-        emitter.emit("error", message=f"{key_name} is not set")
-        return 1
-    workspace_dir = (ROOT / args.workspace).resolve()
-    workspace_dir.mkdir(parents=True, exist_ok=True)
-    agent = build_agent(args.model, args.effort, args.workspace)
-    session = SQLiteSession(args.session_id, args.memory_db)
-    reader = CommandReader(gate)
-    loop = asyncio.get_running_loop()
-    # SIGINT is the server's "stop the current turn" signal; ignore it while idle.
-    loop.add_signal_handler(signal.SIGINT, lambda: None)
+def finish_turn(result) -> None:
+    if result.outcome == "completed":
+        status("idle", "Waiting for your next message")
+    elif result.outcome == "interrupted":
+        status("interrupted", "Stopped")
+    else:
+        error = getattr(result, "error", None)
+        if isinstance(error, modeling_harness.TurnLimitReached):
+            fail(turn_limit_message(getattr(error, "limit", None) or "the maximum"))
+        else:
+            fail(modeling_harness.truncate_middle(result.text, ERROR_LIMIT))
+    emitter.emit("turn_end", outcome=result.outcome)
+
+
+def stopped_before_start(command: dict) -> bool:
+    """Whether a held Stop applies to this message (see the module docstring). The Stop is used up either way."""
+
+    stop_at, _held_stop["at"] = _held_stop["at"], None
+    if stop_at is None:
+        return False
+    received_at = float(command.get("received_at") or time.monotonic())
+    ready_at = _held_stop["ready_at"]
+    before_ready = ready_at is not None and received_at <= ready_at
+    return before_ready or stop_at >= received_at or received_at - stop_at <= STOP_GRACE_SECONDS
+
+
+def command_loop(harness, reader: CommandReader) -> None:
+    _held_stop["ready_at"] = time.monotonic()
     status("idle", "Ready")
-    while True:
-        command = await loop.run_in_executor(None, reader.next)
+    while not _turn["terminating"]:
+        command = reader.next(timeout=IDLE_POLL_SECONDS)
         if command is None or command.get("op") == "shutdown":
             log("Driver shutting down.")
-            return 0
+            return
         if command.get("op") != "message":
             continue
         content = str(command.get("content") or "").strip()
         if not content:
             continue
         emitter.emit("user_turn_accepted")
-        task = asyncio.create_task(run_turn(agent, session, content, args.max_turns))
-        loop.add_signal_handler(signal.SIGINT, task.cancel)
-        try:
-            await task
-        finally:
-            loop.add_signal_handler(signal.SIGINT, lambda: None)
+        if stopped_before_start(command):
+            finish_turn(modeling_harness.TurnResult("interrupted", "Stopped by the user."))
+            continue
+        run_turn(harness, content)
+    log("Driver ending on SIGTERM.")
 
 
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--session-id", required=True)
-    parser.add_argument("--memory-db", required=True)
-    parser.add_argument("--workspace", required=True, help="Workspace directory relative to the modeling agent root.")
-    parser.add_argument("--model", default="gpt-5.5")
-    parser.add_argument("--effort", default="high")
-    parser.add_argument("--max-turns", type=int, default=500)
-    return parser.parse_args()
-
-
-def main() -> int:
+def main(argv=None) -> int:
+    signal.signal(signal.SIGINT, _hold_stop)
+    signal.signal(signal.SIGTERM, _on_sigterm)
+    args = parse_args(argv)
+    if not args.resume and not args.workspace:
+        fail("Either --workspace (a new session) or --resume is required.")
+        return 2
+    gate = RunGate(status)
+    reader = CommandReader(gate, stamp=True)
+    store = None
+    harness = None
     try:
-        return asyncio.run(main_async(parse_args()))
-    except KeyboardInterrupt:
-        status("stopped", "Driver interrupted")
-        return 130
+        try:
+            store = SessionStore(args.session_db)
+        except Exception as exc:
+            log(traceback.format_exc())
+            raise StartError(
+                f"The modeling sessions database {args.session_db} could not be opened: {exc}. "
+                "Check that the folder exists and has free space, then try again."
+            )
+        harness = open_resumed(args, store, gate) if args.resume else open_new(args, store, gate)
+        if args.max_turns:
+            harness.max_turns = int(args.max_turns)
+        command_loop(harness, reader)
+        if _turn["terminating"]:
+            status("stopped", "Driver ended")
+            return 143
+        status("stopped", "Driver exited")
+        return 0
+    except StartError as exc:
+        fail(str(exc))
+        return 1
+    except Exception as exc:
+        log(traceback.format_exc())
+        fail(f"The modeling agent could not start: {modeling_harness.truncate_middle(str(exc), ERROR_LIMIT)}")
+        return 1
+    finally:
+        if harness is not None:
+            harness.close()
+        if store is not None:
+            store.close()
 
 
 if __name__ == "__main__":

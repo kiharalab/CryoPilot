@@ -43,6 +43,12 @@ credentials = Credentials()
 shutting_down = threading.Event()
 
 MODELING_EVENT_KINDS = {"reasoning", "tool_call", "tool_output", "answer", "error"}
+# Events that show an agent worked in a modeling session.
+MODELING_WORK_KINDS = ("tool_call", "reasoning", "answer")
+VIEW_ONLY_MESSAGE = (
+    "This session was made with an earlier version of CryoPilot and can only be viewed. "
+    "Start a new modeling session in this project to continue; it uses the same files."
+)
 REASONING_EFFORTS = ("minimal", "low", "medium", "high", "xhigh")
 # The reconstruction agent also runs without reasoning ("none").
 RECONSTRUCTION_EFFORTS = ("none", *REASONING_EFFORTS)
@@ -372,8 +378,25 @@ def apply_spending_limit(session: dict[str, Any]) -> None:
 
 
 # ----------------------------------------------------------------- views
+def is_view_only(session: dict[str, Any]) -> bool:
+    """A modeling session the earlier agent worked in: it has no harness session
+    to resume, but its events show steps, reasoning, or answers."""
+
+    return (
+        session["kind"] == "modeling"
+        and not session.get("harness_session_id")
+        and store.has_modeling_event(session["id"], MODELING_WORK_KINDS)
+    )
+
+
+def require_not_view_only(session: dict[str, Any]) -> None:
+    if is_view_only(session):
+        raise api_error(409, VIEW_ONLY_MESSAGE, view_only=True)
+
+
 def session_runtime_view(session: dict[str, Any]) -> dict[str, Any]:
     view = dict(session)
+    view["view_only"] = is_view_only(session)
     view["runtime"] = processes.status(session["id"])
     view["usage"] = usage_view(session)
     if session["kind"] == "reconstruction" and session.get("harness_session_id"):
@@ -418,14 +441,16 @@ def on_driver_event(session_id: str, event: dict[str, Any]) -> None:
         store.update_session(session_id, config=config)
         bus.publish(session_id, {"type": "session", "session": session_runtime_view(store.get_session(session_id))})
         return
-    if name == "delta":
-        bus.publish(session_id, {"type": "delta", "channel": event.get("channel"), "text": event.get("text", "")})
-        return
     if name == "turn_end":
         bus.publish(session_id, {"type": "turn_end", "outcome": event.get("outcome")})
         _alert_on_turn_end(session_id, event.get("outcome"))
         return
     if name == "user_turn_accepted":
+        return
+    if name == "undelivered":
+        # The driver ended before it took a message up; the message did not happen.
+        if store.delete_modeling_event(session_id, int(event.get("event_id") or 0)):
+            bus.publish(session_id, {"type": "event_removed", "event_id": event.get("event_id")})
         return
     if session["kind"] == "modeling" and name in MODELING_EVENT_KINDS:
         payload = {key: value for key, value in event.items() if key != "event"}
@@ -466,10 +491,19 @@ def alerts_view() -> dict[str, Any]:
     return alerts.view(_alert_settings(), credentials.get, credentials.source)
 
 
+def last_root_answer(events: list[dict[str, Any]]) -> str:
+    """The root agent's last answer; a sub-agent's text (with a ``parent``) is not the session's."""
+
+    for event in reversed(events):
+        payload = event["payload"] if isinstance(event["payload"], dict) else {}
+        if event["kind"] == "answer" and not payload.get("parent"):
+            return str(payload.get("text") or "")
+    return ""
+
+
 def _final_message(session: dict[str, Any]) -> str:
     if session["kind"] == "modeling":
-        answers = [event for event in store.list_modeling_events(session["id"]) if event["kind"] == "answer"]
-        return str(answers[-1]["payload"].get("text") or "") if answers else ""
+        return last_root_answer(store.list_modeling_events(session["id"]))
     harness_id = session.get("harness_session_id")
     if not harness_id:
         return ""

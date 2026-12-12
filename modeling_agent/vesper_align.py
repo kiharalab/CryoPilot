@@ -20,6 +20,7 @@ from pathlib import Path
 import gemmi
 import numpy as np
 
+import process_group
 from map_utils import read_mrc, resample_to_1a, write_mrc
 
 
@@ -31,8 +32,8 @@ def _run_fit_script(arguments: list[str], timeout: float) -> dict:
     # sys.executable is this Python, or the CryoPilot program itself, which runs the
     # compiled script when given its path (packaging/cryopilot.py).
     try:
-        completed = subprocess.run([sys.executable, str(FIT_SCRIPT), *arguments], capture_output=True, text=True,
-                                   timeout=timeout, stdin=subprocess.DEVNULL, start_new_session=True, check=False)
+        completed = process_group.run([sys.executable, str(FIT_SCRIPT), *arguments], text=True, timeout=timeout,
+                                      env=process_group.clean_environment())
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(f"VESPER did not finish within {timeout:.0f} s.") from exc
     lines = [line for line in completed.stdout.splitlines() if line.strip()]

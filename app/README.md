@@ -7,7 +7,7 @@ A local web interface for the two agents in this repository:
   and handedness checks, Q-scores, residue-wise DAQ, Phenix and Rosetta refinement, and PyMOL overlays).
 
 Each project holds any number of sessions of both kinds. A session is a conversation with an agent:
-you start it, follow its reasoning, tool calls, and results as they stream in, and steer or stop it
+you start it, follow its reasoning, steps, and results as they come in, and steer or stop it
 from the message box. A workbench next to the conversation has a Mol* viewer, the maps from the
 CryoSPARC jobs of a reconstruction session, the DAQ profile of a model, and the project files, over a
 terminal on the server computer.
@@ -135,7 +135,7 @@ project in the harness session database pass their last notes to it. This is the
 ### Cost and spending limit
 
 Each driver reports the tokens of every model response as a `usage` event (`harness.on_model_usage` in
-the reconstruction agent, `ResponseCompletedEvent` in the modeling driver). The server prices each
+the reconstruction agent, the modeling harness's `usage` event in the modeling driver). The server prices each
 response with `app/server/pricing.py`, which holds the providers' list prices and the date they were
 checked, and adds it to `session_usage` in the app database. A model without a listed price shows
 tokens only, and the spending limit cannot apply to it.
@@ -143,7 +143,7 @@ tokens only, and the spending limit cannot apply to it.
 A session copies the default limit from **Settings → Spending** when it starts; the cost figure in the
 message box changes it for that session. When the total reaches the limit, the server sends the driver
 `{"op": "pause"}`. The driver holds its next model request (`protocol.RunGate`, called from
-`harness.before_model_request` and from the modeling driver's `on_llm_start` hook), so a tool or
+`harness.before_model_request` and from the modeling harness's `before_model_request` hook), so a tool or
 CryoSPARC job under way finishes first and the agent keeps all of its state. Raising the limit sends
 `{"op": "resume"}`. The server refuses a new message or a resume while a session is over its limit.
 
@@ -217,7 +217,7 @@ not readable). Maps larger than 256 voxels a side open as a binned preview, cach
 
 **Use for modeling** attaches a map to a new modeling session. The server copies the map into the
 project's modeling workspace (`data/P61_J29_map_sharp.mrc`, for example), because the modeling agent's
-tools refuse paths outside their workspace, and adds the job, map type, resolution, and pixel size to
+functions refuse paths outside their workspace, and adds the job, map type, resolution, and pixel size to
 the agent's request.
 
 ## Workflow graph
@@ -260,7 +260,7 @@ session database. It is outside the agent, which never sees it. The code is in
 | Uploads and reconstruction run folders | `~/.cryopilot/app/projects/<slug>/` |
 | Map previews, downloaded maps, CryoSPARC images | `~/.cryopilot/app/cache/` |
 | Reconstruction transcripts | `~/.cryopilot/sessions.sqlite3` (the harness database, shared with the CLI) |
-| Modeling conversation memory | `~/.cryopilot/app/modeling_sessions.sqlite3` |
+| Modeling agent conversation and state, for resuming | `~/.cryopilot/app/modeling_harness.sqlite3` (the modeling harness database; the chat transcript is in `modeling_events` in `app.sqlite3`) |
 | Modeling workspace per project | `modeling_agent/workspaces/<slug>/` (`~/.cryopilot/app/modeling/workspaces/<slug>/` in the binary) |
 
 Set `CRYOPILOT_APP_HOME` to move the app state, and `CRYOPILOT_SESSION_DB` to point at a different
@@ -311,13 +311,19 @@ session's **Agent output** log.
   continuation turn. The transcript is persisted by the harness in the shared session database, and the
   app reads the trace from there, so sessions started from the terminal can be imported into a project
   and continued in the app.
-- `modeling_driver.py` runs inside `modeling_agent/.venv`, keeps conversation memory in an openai-agents
-  `SQLiteSession`, and streams reasoning summaries, tool calls, tool results (including images), and the
-  answer. A `claude-…` model runs through `modeling_agent/claude_model.py`, an Agents SDK model on the
-  Anthropic Messages API, and a `gemini-…` model through `modeling_agent/gemini_model.py` on the Gemini API.
+- `modeling_driver.py` runs inside `modeling_agent/.venv` and runs `modeling_agent/modeling_harness.py`,
+  a recursive language model like the reconstruction harness: the model has `run_code` (Python in one
+  persistent namespace that holds the modeling functions) and `view_image`, and agent code can call
+  `rlm(task)` to give a sub-task to a sub-agent. All three providers go through
+  `reconstruction_agent/llm_client.py`, and the agent's conversation is kept with `session_store.py` in
+  `modeling_harness.sqlite3`, so a session resumes after a restart of the app with its conversation
+  (its Python variables are lost). The driver sends each step when it finishes: code steps with the
+  function steps inside them, sub-agent work nested under its call, and images. It moves API keys and
+  passwords out of the process environment before agent code runs. Modeling sessions made before 0.6.0
+  are view-only; a new session in the same project sees the same files.
 
 Stopping a turn sends `SIGINT` to the driver, which the harness already handles as a checkpointed
-interruption. A stopped session resumes when you send it a message. A driver that exits on its own
+interruption. In a modeling session it also ends the shell commands the agent is running. A stopped session resumes when you send it a message. A driver that exits on its own
 (killed, out of memory) puts its session in the error state, and a server start settles sessions
 that the last server left working or paused.
 

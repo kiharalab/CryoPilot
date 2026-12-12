@@ -132,8 +132,10 @@ class SamplingTests(unittest.TestCase):
         self.assertEqual(len(points), 64)
 
     def test_agent_tool_cannot_lower_sampling(self):
+        import inspect
+
         import tools
-        properties = tools.run_daq.params_json_schema["properties"]
+        properties = inspect.signature(tools.run_daq).parameters
         for name in ("stride", "max_points", "seed"):
             self.assertNotIn(name, properties)
         source = Path(tools.__file__).read_text()

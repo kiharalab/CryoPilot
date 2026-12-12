@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Mapping
 from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
@@ -63,12 +64,14 @@ class CryoZetaClient:
             )
         return self.current_user()
 
-    def login_from_environment(self) -> dict[str, Any]:
+    def sign_in(self, secrets: Mapping[str, str]) -> dict[str, Any]:
+        """Sign in with CRYOZETA_USERNAME from the environment and CRYOZETA_PASSWORD
+        from `secrets` (the credentials the harness holds, never os.environ)."""
         username = os.environ.get("CRYOZETA_USERNAME", "")
-        password = os.environ.get("CRYOZETA_PASSWORD", "")
+        password = (secrets or {}).get("CRYOZETA_PASSWORD", "")
         if not username.strip() or not password:
             raise CryoZetaError(
-                "Set CRYOZETA_USERNAME and CRYOZETA_PASSWORD before using CryoZeta."
+                "Set the CryoZeta username and password in Settings before using the EM server."
             )
         return self.login(username, password)
 

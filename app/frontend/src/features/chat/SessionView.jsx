@@ -11,12 +11,16 @@ import { CallsContext, ChatContext } from './context'
 import { ChatComposer, SETUP_ACTIONS } from './ChatComposer'
 import { LiveLine } from './LiveLine'
 import { useMascot } from '../mascot/mood'
-import { Notice, OutboxMessage, Prose } from './messages'
+import { Notice, OutboxMessage } from './messages'
 import { PausedCard } from './SpendingControl'
 import { Transcript } from './Transcript'
-import { buildModelingBlocks, buildReconstructionBlocks, pendingStep, stabilize } from './transcriptModel'
+import { SetupNotice } from '../new/SetupNotice'
+import { buildModelingBlocks, buildReconstructionBlocks, pendingStep, splitInputs, stabilize } from './transcriptModel'
 
 const COLUMN = 'mx-auto w-full max-w-[792px] px-4 sm:px-6'
+/** The server's own words for a session it only shows (one made before CryoPilot 0.6.0). */
+const VIEW_ONLY_TEXT =
+  'This session was made with an earlier version of CryoPilot and can only be viewed. Start a new modeling session in this project to continue; it uses the same files.'
 /** Harness statuses of a reconstruction whose last turn did not finish ('completed' waits for a message). */
 const UNFINISHED = new Set(['initializing', 'running', 'interrupted', 'error'])
 
@@ -133,6 +137,7 @@ function Conversation({ session }) {
   const toast = useApp((state) => state.toast)
   const reconstructionSupported = useApp((state) => state.setup?.platform?.reconstruction_supported)
   const transcriptRef = useRef(null)
+  const composerRef = useRef(null)
   const cacheRef = useRef(new Map())
   const [outbox, setOutbox] = useState(null)
   const [stopping, setStopping] = useState(false)
@@ -206,6 +211,15 @@ function Conversation({ session }) {
     if (!active) setStopping(false)
   }, [active])
 
+  // A message the agent never received was taken out of the transcript; give its text back to the composer.
+  const removedMessage = stream.removedMessage
+  useEffect(() => {
+    if (!removedMessage) return
+    setOutbox(null)
+    const { text } = splitInputs(removedMessage.text)
+    if (text) composerRef.current?.restore(text)
+  }, [removedMessage])
+
   const onSent = ({ text, attachments, baseline }) => {
     setOutbox({ text, attachments, baseline, started: false })
     transcriptRef.current?.scrollToBottom()
@@ -270,17 +284,12 @@ function Conversation({ session }) {
   useEffect(() => setFarewell(farewell), [farewell, setFarewell])
   useEffect(() => () => setFarewell(null), [setFarewell])
 
-  const empty = !blocks.length && !outbox && !active && !paused && !stream.pending.answer
+  const empty = !blocks.length && !outbox && !active && !paused
   const tail = (
     <>
       {outbox ? (
         <div className={blocks.length ? 'mt-8' : ''}>
           <OutboxMessage text={outbox.text} attachments={outbox.attachments} />
-        </div>
-      ) : null}
-      {stream.pending.answer ? (
-        <div className="mt-4">
-          <Prose block={{ text: stream.pending.answer }} streaming />
         </div>
       ) : null}
       {active ? (
@@ -291,10 +300,8 @@ function Conversation({ session }) {
             state={state}
             detail={detail}
             since={turnStart}
-            stepPending={Boolean(pendingStep(blocks))}
+            step={pendingStep(blocks)}
             modelSince={lastActivity}
-            reasoning={stream.pending.reasoning}
-            answer={stream.pending.answer}
             stopping={stopping}
             connected={stream.connected}
             limitReached={Boolean(session.usage?.over_limit)}
@@ -370,17 +377,22 @@ function Conversation({ session }) {
           {body}
           <div className="shrink-0 pb-4 pt-1">
             <div className={COLUMN}>
-              <ChatComposer
-                session={session}
-                active={active}
-                paused={paused}
-                alive={running}
-                resumable={resumable && !active}
-                stopping={stopping}
-                userCount={built.userCount}
-                onSent={onSent}
-                onStop={onStop}
-              />
+              {session.view_only ? (
+                <SetupNotice tone="neutral">{VIEW_ONLY_TEXT}</SetupNotice>
+              ) : (
+                <ChatComposer
+                  ref={composerRef}
+                  session={session}
+                  active={active}
+                  paused={paused}
+                  alive={running}
+                  resumable={resumable && !active}
+                  stopping={stopping}
+                  userCount={built.userCount}
+                  onSent={onSent}
+                  onStop={onStop}
+                />
+              )}
             </div>
           </div>
         </div>

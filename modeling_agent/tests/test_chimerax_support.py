@@ -60,14 +60,13 @@ class ChimeraXLaunchTests(unittest.TestCase):
         with patch.dict(os.environ, {"CHIMERAX_EXECUTABLE": ""}), \
              patch.object(tools.shutil, "which", side_effect=lambda name: str(wrapper) if name == "chimerax" else None), \
              patch.object(tools.Path, "glob", return_value=[]), \
-             patch.object(tools.subprocess, "run", return_value=SimpleNamespace(
+             patch.object(tools.process_group, "run", return_value=SimpleNamespace(
                  returncode=0, stdout=f"login banner\n{binary}\n", stderr=""
              )) as launched:
             self.assertEqual(tools._chimerax_executable(), str(binary))
 
         self.assertEqual(launched.call_args.args[0][:2], ["/bin/bash", "-lc"])
         self.assertIn("module load chimerax", launched.call_args.args[0][2])
-        self.assertTrue(launched.call_args.kwargs["start_new_session"])
 
     def test_interactive_shell_wrapper_without_module_fails_closed(self):
         wrapper = self.root / "chimerax"
@@ -76,7 +75,7 @@ class ChimeraXLaunchTests(unittest.TestCase):
         with patch.dict(os.environ, {"CHIMERAX_EXECUTABLE": ""}), \
              patch.object(tools.shutil, "which", return_value=str(wrapper)), \
              patch.object(tools.Path, "glob", return_value=[]), \
-             patch.object(tools.subprocess, "run", return_value=SimpleNamespace(
+             patch.object(tools.process_group, "run", return_value=SimpleNamespace(
                  returncode=1, stdout="", stderr="module not found"
              )):
             with self.assertRaisesRegex(RuntimeError, "noninteractive binary"):
@@ -87,7 +86,7 @@ class ChimeraXLaunchTests(unittest.TestCase):
         binary.write_text("#!/bin/sh\nexit 0\n")
         binary.chmod(0o755)
         with patch.dict(os.environ, {"CHIMERAX_EXECUTABLE": str(binary)}), \
-             patch.object(tools.subprocess, "run", side_effect=AssertionError("unexpected module lookup")):
+             patch.object(tools.process_group, "run", side_effect=AssertionError("unexpected module lookup")):
             self.assertEqual(tools._chimerax_executable(), str(binary))
         binary.write_text("#!/bin/bash -i\nexit 0\n")
         with patch.dict(os.environ, {"CHIMERAX_EXECUTABLE": str(binary)}):
@@ -116,14 +115,13 @@ class ChimeraXLaunchTests(unittest.TestCase):
         for returncode, reason in ((0, "no result file"), (3, "exit code 3")):
             with self.subTest(returncode=returncode), \
                  patch.object(tools, "_chimerax_executable", return_value="chimerax"), \
-                 patch.object(tools.subprocess, "run", return_value=SimpleNamespace(
+                 patch.object(tools.process_group, "run", return_value=SimpleNamespace(
                      returncode=returncode, stdout="launcher output", stderr="script error"
                  )) as launched:
                 with self.assertRaisesRegex(RuntimeError, reason) as raised:
                     self.launch()
                 self.assertIn("launcher output", str(raised.exception))
                 self.assertIn("script error", str(raised.exception))
-                self.assertTrue(launched.call_args.kwargs["start_new_session"])
 
     @unittest.skipUnless(os.environ.get("CRYOPILOT_TEST_CHIMERAX") == "1", "optional installed ChimeraX launcher test")
     def test_installed_chimerax_launches_script_with_config(self):

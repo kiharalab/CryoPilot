@@ -9,7 +9,6 @@ from __future__ import annotations
 import math
 import re
 import sys
-from pathlib import Path
 from typing import Any
 
 from .config import RECONSTRUCTION_AGENT_ROOT
@@ -240,7 +239,10 @@ def build_agent_config(form: dict[str, Any]) -> dict[str, Any]:
 
 
 def compose_modeling_request(form: dict[str, Any], workspace_relative: str) -> str:
-    """Turn the modeling form into the agent's first natural-language request."""
+    """Turn the modeling form into the agent's first natural-language request.
+
+    Input paths are given relative to the modeling workspace, the agent's working directory.
+    """
 
     objective = _text(form.get("objective")).strip()
     lines = [objective] if objective else []
@@ -254,7 +256,8 @@ def compose_modeling_request(form: dict[str, Any], workspace_relative: str) -> s
     ):
         value = _text(form.get(key)).strip()
         if value:
-            path = value if value.startswith(workspace_relative) else str(Path(workspace_relative) / value)
+            prefix = workspace_relative.rstrip("/") + "/"
+            path = value[len(prefix):] if value.startswith(prefix) else value
             inputs.append(f"- {label}: {path}")
     contour = _text(form.get("contour_level")).strip()
     if contour:

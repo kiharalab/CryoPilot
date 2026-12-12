@@ -1,7 +1,7 @@
 """Run CryoZeta on another computer over SSH, with the same interface as the EM server client.
 
 ``RemoteCryoZetaClient`` has the methods of ``CryoZetaClient`` that the agent's
-tools use, like ``LocalCryoZetaClient``. It works with any computer that this one
+functions use, like ``LocalCryoZetaClient``. It works with any computer that this one
 reaches with ``ssh`` and an SSH key, and that has CryoZeta installed, an NVIDIA
 GPU, and Python 3.9 or newer. Nothing else is installed there: each call sends
 the runner (``cryozeta_local.py``, standard library only) over the same SSH
@@ -37,11 +37,12 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
 import cryozeta_local
+import process_group
 from cryozeta_client import CryoZetaError
 from cryozeta_local import (
     ARCHIVE_MARKER,
@@ -107,10 +108,14 @@ class SSH:
     """Runs commands on one host with the system's ssh, by key only."""
 
     def __init__(self, host: str, *, connect_timeout: int = 15,
-                 run: Callable[..., subprocess.CompletedProcess] = subprocess.run) -> None:
+                 run: Callable[..., subprocess.CompletedProcess] = process_group.run,
+                 env: dict[str, str] | None = None) -> None:
         self.host = validate_host(host)
         self.connect_timeout = int(connect_timeout)
         self._run = run
+        # None inherits this process's environment. The modeling agent passes one
+        # without credentials except SSH_AUTH_SOCK, which ssh needs to reach its agent.
+        self.env = env
 
     def command(self, args: list[str], setup: str = "") -> list[str]:
         """The ssh command line. The remote command is quoted for a POSIX shell; the
@@ -129,6 +134,8 @@ class SSH:
         """The command's stdout. stdin is `data`, the file at `stdin_path`, or nothing."""
 
         kwargs: dict[str, Any] = {"capture_output": True, "timeout": timeout, "check": False}
+        if self.env is not None:
+            kwargs["env"] = self.env
         command = self.command(args, setup)
         try:
             if stdin_path is not None:
@@ -166,12 +173,12 @@ def read_json(output: bytes, host: str) -> dict[str, Any]:
 
 
 class RemoteCryoZetaClient:
-    """CryoZeta on another computer over SSH, with the methods of CryoZetaClient that the tools use."""
+    """CryoZeta on another computer over SSH, with the methods of CryoZetaClient that the modeling functions use."""
 
     def __init__(self, host: str, install_dir: str, jobs_dir: str | Path, *, workdir: str = DEFAULT_WORKDIR,
                  python: str = DEFAULT_PYTHON, setup: str = "", gpus: list[int] | None = None,
                  msa_server: str = DEFAULT_MSA_SERVER, min_free_mb: int = DEFAULT_MIN_FREE_MB,
-                 ssh: SSH | None = None) -> None:
+                 ssh: SSH | None = None, ssh_env: dict[str, str] | None = None) -> None:
         self.host = str(host or "").strip()
         self.install_dir = str(install_dir or "").strip()
         self.jobs_dir = Path(jobs_dir).expanduser().resolve()
@@ -181,11 +188,19 @@ class RemoteCryoZetaClient:
         self.gpus = list(gpus or [])
         self.msa_server = (msa_server or DEFAULT_MSA_SERVER).strip()
         self.min_free_mb = int(min_free_mb)
+        self.ssh_env = ssh_env
         self._ssh = ssh
 
     @classmethod
-    def from_environment(cls) -> RemoteCryoZetaClient:
+    def from_environment(cls, secrets: Mapping[str, str] | None = None) -> RemoteCryoZetaClient:
+        """Settings from the environment. ssh gets an environment without credentials,
+        plus SSH_AUTH_SOCK from `secrets` (removed from os.environ with the other
+        credentials) so it can use the SSH agent."""
         sandbox = Path(os.environ.get("MODELING_AGENT_SANDBOX") or Path(__file__).resolve().parent)
+        ssh_env = process_group.clean_environment()
+        agent_socket = (secrets or {}).get("SSH_AUTH_SOCK")
+        if agent_socket:
+            ssh_env["SSH_AUTH_SOCK"] = agent_socket
         return cls(
             os.environ.get("CRYOZETA_REMOTE_HOST", ""),
             os.environ.get("CRYOZETA_REMOTE_PATH", ""),
@@ -196,14 +211,15 @@ class RemoteCryoZetaClient:
             gpus=parse_gpu_list(os.environ.get("CRYOZETA_REMOTE_GPUS", "")),
             msa_server=os.environ.get("CRYOZETA_MSA_SERVER") or DEFAULT_MSA_SERVER,
             min_free_mb=int(os.environ.get("CRYOZETA_LOCAL_MIN_FREE_MB") or DEFAULT_MIN_FREE_MB),
+            ssh_env=ssh_env,
         )
 
     # ---------------------------------------------------------------- SSH plumbing
     def ssh(self, host: str | None = None) -> SSH:
         if host is not None and host != self.host:
-            return SSH(host)
+            return SSH(host, env=self.ssh_env)
         if self._ssh is None:
-            self._ssh = SSH(self.host)
+            self._ssh = SSH(self.host, env=self.ssh_env)
         return self._ssh
 
     def _script(self, ssh: SSH, python: str, setup: str, *args: str, timeout: float = 300) -> bytes:
@@ -233,7 +249,7 @@ class RemoteCryoZetaClient:
         return read_json(self._script(ssh, self.python, self.setup, "check", self.install_dir, self.msa_server,
                                       timeout=120), ssh.host)
 
-    def login_from_environment(self) -> dict[str, Any]:
+    def sign_in(self, secrets: Mapping[str, str] | None = None) -> dict[str, Any]:
         """Stands in for the EM server sign-in: checks the connection and the installation."""
 
         validate_host(self.host)

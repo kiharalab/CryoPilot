@@ -18,7 +18,7 @@ function prefersReducedMotion() {
  * blocks   stable block objects (see transcript.js)
  * session  passed to the dataset block
  * active   the agent is working: the last block is live and prose there is not final
- * tail     nodes after the blocks (pending message, streaming answer, live line)
+ * tail     nodes after the blocks (pending message, live line)
  * Ref: {scrollToBottom()}
  */
 export const Transcript = forwardRef(function Transcript({ blocks, session, active = false, tail, children }, ref) {
@@ -78,7 +78,7 @@ export const Transcript = forwardRef(function Transcript({ blocks, session, acti
   }
 
   // Keep the newest output in view while pinned: content growth (new blocks,
-  // streaming text, images loading) and the column itself resizing.
+  // images loading) and the column itself resizing.
   useEffect(() => {
     const element = scrollRef.current
     const content = contentRef.current

@@ -14,6 +14,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import process_group
+
 ZEBRA_PHENIX_BIN = "/apps/phenix/phenix-2.2-6143/bin"
 ZEBRA_ROSETTA_BIN = "/apps/rosetta/3.13/main/source/bin"
 ZEBRA_ROSETTA_DB = "/apps/rosetta/3.13/main/database"
@@ -267,10 +269,10 @@ def rosetta_database() -> str:
     return path
 
 
-def _run(command: list[str], cwd: Path, log: Path, timeout: int, env=None) -> subprocess.CompletedProcess:
+def _run(command: list[str], cwd: Path, log: Path, timeout: int) -> subprocess.CompletedProcess:
+    """Run a program in its own process group (Stop ends it) without credentials in its environment."""
     (cwd / f"{log.stem}.command.txt").write_text(" ".join(command) + "\n")
-    completed = subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=timeout,
-                               stdin=subprocess.DEVNULL, start_new_session=True, env=env, check=False)
+    completed = process_group.run(command, cwd=cwd, timeout=timeout, text=True, env=process_group.clean_environment())
     log.write_text(completed.stdout + "\n--- stderr ---\n" + completed.stderr)
     return completed
 

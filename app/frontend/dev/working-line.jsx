@@ -11,17 +11,31 @@ import { useMascot } from '../src/features/mascot/mood'
 import { BrandMark, Wordmark } from '../src/layout/Brand'
 
 const base = { sessionId: 'fixture', kind: 'modeling', state: 'running', since: Date.now() - 754000, modelSince: Date.now() - 42000, connected: true }
+// The steps as pendingStep returns them: the innermost step under way, and how many sub-agents deep it is.
 const CASES = {
   Starting: { ...base, state: 'initializing', detail: 'Starting the modeling agent' },
   'Waiting for the model': base,
-  Thinking: { ...base, reasoning: 'The local resolution map shows the periphery near 4.5 Å, so a tighter mask may help the next refinement.' },
-  Writing: { ...base, answer: 'The refinement reached' },
-  'Running a step': { ...base, stepPending: true },
+  'Running code': { ...base, step: { name: 'run_code', depth: 0 } },
+  'Running a function in code': { ...base, step: { name: 'run_daq', depth: 0 } },
+  'Sub-agent waiting for the model': { ...base, step: { name: 'rlm', depth: 0 } },
+  'Sub-agent running a step': { ...base, step: { name: 'refine_phenix', depth: 1 } },
   Stopping: { ...base, stopping: true },
   Disconnected: { ...base, connected: false },
 }
 // A run as the page sees it: the working line while it lasts, then the end of the turn, then rest.
-const RUN = ['Starting', 'Waiting for the model', 'Thinking', 'Running a step', 'Writing', 'completed', 'rest', 'Thinking', 'error', 'rest']
+const RUN = [
+  'Starting',
+  'Waiting for the model',
+  'Running code',
+  'Running a function in code',
+  'Sub-agent waiting for the model',
+  'Sub-agent running a step',
+  'completed',
+  'rest',
+  'Waiting for the model',
+  'error',
+  'rest',
+]
 
 function Fixture() {
   const [dark, setDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches)

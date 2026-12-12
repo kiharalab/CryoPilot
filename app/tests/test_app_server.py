@@ -127,14 +127,14 @@ def test_agent_config_defaults_and_limits():
         build_agent_config({"rlm_max_depth": "0"})
 
 
-def test_modeling_request_lists_workspace_inputs():
+def test_modeling_request_lists_inputs_relative_to_the_workspace():
     text = compose_modeling_request(
         {"objective": "Validate", "map_path": "data/emd.map", "model_path": "workspaces/p/data/m.pdb", "contour_level": "0.5"},
         "workspaces/p",
     )
     assert text.startswith("Validate")
-    assert "- Density map: workspaces/p/data/emd.map" in text
-    assert "- Model: workspaces/p/data/m.pdb" in text
+    assert "- Density map: data/emd.map" in text
+    assert "- Model: data/m.pdb" in text
     assert "contour level: 0.5" in text
 
 

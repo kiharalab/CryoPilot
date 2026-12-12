@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from cryozeta_client import CryoZetaClient, CryoZetaError
 from tools import _wait_for_cryozeta_success
@@ -136,10 +138,10 @@ class CryoZetaClientTests(unittest.TestCase):
 class FakeWaitingClient:
     def __init__(self, statuses):
         self.statuses = iter(statuses)
-        self.login_count = 0
+        self.sign_ins = []
 
-    def login_from_environment(self):
-        self.login_count += 1
+    def sign_in(self, secrets):
+        self.sign_ins.append(dict(secrets))
 
     def job_status(self, job_id):
         status = dict(next(self.statuses))
@@ -150,8 +152,8 @@ class FakeWaitingClient:
         return {"ok": True, "job_id": job_id, "result_url": "/result.cif"}
 
 
-class CryoZetaWaitToolTests(unittest.IsolatedAsyncioTestCase):
-    async def test_waits_and_refreshes_login_until_success(self):
+class CryoZetaWaitToolTests(unittest.TestCase):
+    def test_waits_and_refreshes_login_until_success(self):
         client = FakeWaitingClient(
             [
                 {"status": "running", "result_ready": False},
@@ -160,30 +162,70 @@ class CryoZetaWaitToolTests(unittest.IsolatedAsyncioTestCase):
         )
         sleep_calls = []
 
-        async def fake_sleep(seconds):
-            sleep_calls.append(seconds)
-
-        result = await _wait_for_cryozeta_success(
+        result = _wait_for_cryozeta_success(
             client,
             "job-123",
             poll_interval_seconds=30,
-            sleeper=fake_sleep,
+            sleeper=sleep_calls.append,
+            secrets={"CRYOZETA_PASSWORD": "pw"},
         )
 
         self.assertEqual(sleep_calls, [30.0])
-        self.assertEqual(client.login_count, 1)
+        self.assertEqual(client.sign_ins, [{"CRYOZETA_PASSWORD": "pw"}])
         self.assertEqual(result["status"], "Success")
         self.assertEqual(result["poll_count"], 2)
         self.assertEqual(result["result"]["result_url"], "/result.cif")
 
-    async def test_terminal_failure_stops_waiting(self):
+    def test_terminal_failure_stops_waiting(self):
         client = FakeWaitingClient(
             [{"status": "Failed", "message": "server failure", "result_ready": False}]
         )
 
         with self.assertRaisesRegex(CryoZetaError, "server failure"):
-            await _wait_for_cryozeta_success(client, "job-123")
+            _wait_for_cryozeta_success(client, "job-123")
 
+    def test_stop_interrupts_the_wait(self):
+        client = FakeWaitingClient([{"status": "running", "result_ready": False}])
+
+        def stop(seconds):
+            raise KeyboardInterrupt
+
+        with self.assertRaises(KeyboardInterrupt):
+            _wait_for_cryozeta_success(client, "job-123", poll_interval_seconds=30, sleeper=stop)
+
+
+class SignInTests(unittest.TestCase):
+    def test_password_comes_from_secrets_not_the_environment(self):
+        client = CryoZetaClient(session=FakeSession())
+        with patch.dict(os.environ, {"CRYOZETA_USERNAME": "researcher", "CRYOZETA_PASSWORD": "in-environment"}):
+            with self.assertRaisesRegex(CryoZetaError, "password"):
+                client.sign_in({})
+            with patch.object(client, "login", return_value={"authenticated": True}) as login:
+                client.sign_in({"CRYOZETA_PASSWORD": "from-secrets"})
+        login.assert_called_once_with("researcher", "from-secrets")
+
+
+class CheckJobTextTests(unittest.TestCase):
+    def check(self, job_id, status):
+        import tools
+
+        class Client:
+            def job_status(self, job):
+                return {"job_id": job, "result_ready": False, **status}
+
+        with patch.object(tools, "_authenticated_cryozeta_client", return_value=Client()):
+            return str(tools.check_cryozeta_job(job_id))
+
+    def test_a_message_that_repeats_the_status_is_not_shown(self):
+        self.assertEqual(self.check("job-1", {"status": "running", "message": " Running "}),
+                         "CryoZeta job job-1: running.")
+        self.assertEqual(self.check("job-1", {"status": "queued", "message": ""}), "CryoZeta job job-1: queued.")
+
+    def test_a_message_with_more_detail_is_shown(self):
+        text = self.check("remote-20261201-120000-abcdef",
+                          {"status": "Running", "message": "Searching MSAs for 1 protein sequence on gpu-box"})
+        self.assertEqual(text, "CryoZeta job remote-20261201-120000-abcdef: Running "
+                               "(Searching MSAs for 1 protein sequence on gpu-box).")
 
 if __name__ == "__main__":
     unittest.main()

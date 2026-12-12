@@ -877,11 +877,10 @@ def test_assets_need_cryosparc_and_only_images_are_listed(env, monkeypatch):
 
 # ------------------------------------------------------------- attachments
 def test_attaching_a_cryosparc_map_copies_it_into_the_workspace(env):
-    slug = env.project["slug"]
     attachment = {"type": "cryosparc_map", "session_id": env.session["id"], "job_uid": "J29", "name": "map_sharp", "label": "J29 Sharpened map"}
     lines = attachments.materialize(env.project, [attachment])
     assert lines == [
-        f"Density map: workspaces/{slug}/data/P61_J29_map_sharp.mrc "
+        "Density map: data/P61_J29_map_sharp.mrc "
         "(CryoSPARC P61 J29, Non-uniform Refinement, sharpened map, 3.09 Å GSFSC, 1.245 Å/pixel)"
     ]
     copy_path = env.workspace / "data" / "P61_J29_map_sharp.mrc"
@@ -896,7 +895,7 @@ def test_attaching_a_cryosparc_map_copies_it_into_the_workspace(env):
 
     sharpened = attachments.materialize(env.project, [{"type": "cryosparc_map", "session_id": env.session["id"], "job_uid": "J32", "name": "map_sharp"}])
     assert sharpened == [
-        f"Density map: workspaces/{slug}/data/P61_J32_map_sharp.mrc "
+        "Density map: data/P61_J32_map_sharp.mrc "
         "(CryoSPARC P61 J32, Sharpening Tools, sharpened map, 3.09 Å GSFSC from J29, B-factor -117.8 Å², 1.245 Å/pixel)"
     ]
 
@@ -921,10 +920,10 @@ def test_attaching_project_files(env):
         ],
     )
     assert lines == [
-        f"Model: workspaces/{slug}/outputs/model.pdb",
-        f"Sequence (FASTA): workspaces/{slug}/data/env.fasta",
-        f"File: workspaces/{slug}/data/notes-2.txt",
-        f"Density map: workspaces/{slug}/data/P61_J34_localfilter.mrc",
+        "Model: outputs/model.pdb",
+        "Sequence (FASTA): data/env.fasta",
+        "File: data/notes-2.txt",
+        "Density map: data/P61_J34_localfilter.mrc",
     ]
     assert (env.workspace / "data" / "env.fasta").read_text() == ">A\nMRVKEK\n"
     assert (env.workspace / "data" / "notes.txt").read_text() == "a different file with the same name"
@@ -964,8 +963,8 @@ def test_attaching_sequences_and_compressed_files_with_taken_names(env):
         [{"type": "file", "root": "files", "path": "env.fna"}, {"type": "file", "root": "files", "path": "emd.map.gz"}],
     )
     assert lines == [
-        f"Sequence (FASTA): workspaces/{slug}/data/env.fna",
-        f"Density map: workspaces/{slug}/data/emd-2.map.gz",
+        "Sequence (FASTA): data/env.fna",
+        "Density map: data/emd-2.map.gz",
     ]
     assert (env.workspace / "data" / "emd-2.map.gz").read_bytes() == b"new map"
 

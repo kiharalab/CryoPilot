@@ -306,7 +306,7 @@ class LocalCryoZetaTests(CryoZetaFixture):
             client.submit_job(map_path=self.map, contour_level=0.1, resolution=3, protein_fasta=self.protein)
 
 
-class ToolRoutingTests(unittest.IsolatedAsyncioTestCase):
+class ToolRoutingTests(unittest.TestCase):
     def test_existing_jobs_follow_their_id_and_new_jobs_the_setting(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"CRYOZETA_LOCAL_JOBS": folder, "CRYOZETA_MODE": ""}):
             self.assertIsInstance(_authenticated_cryozeta_client("local-20261130-120000-abcdef"), LocalCryoZetaClient)
@@ -314,13 +314,13 @@ class ToolRoutingTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(CryoZetaError, "Local CryoZeta is not ready"):
                     _authenticated_cryozeta_client()
 
-    async def test_local_jobs_poll_every_five_minutes_without_signing_in(self):
+    def test_local_jobs_poll_every_five_minutes_without_signing_in(self):
         class Client:
             def __init__(self):
                 self.states = iter([{"status": "Running", "message": "Waiting for a free GPU", "result_ready": False},
                                     {"status": "Completed", "result_ready": True}])
 
-            def login_from_environment(self):
+            def sign_in(self, secrets):
                 raise AssertionError("a local job needs no sign-in")
 
             def job_status(self, job_id):
@@ -330,13 +330,23 @@ class ToolRoutingTests(unittest.IsolatedAsyncioTestCase):
                 return {"ok": True, "result_url": "/r.cif"}
 
         sleeps = []
-
-        async def sleep(seconds):
-            sleeps.append(seconds)
-
-        result = await _wait_for_cryozeta_success(Client(), "local-20261130-120000-abcdef", sleeper=sleep)
+        result = _wait_for_cryozeta_success(Client(), "local-20261130-120000-abcdef", sleeper=sleeps.append)
         self.assertEqual((sleeps, result["status"]), ([300.0], "Completed"))
 
+    def test_the_runner_starts_without_credentials(self):
+        launched = {}
+
+        def fake_popen(command, **kwargs):
+            launched.update(kwargs)
+
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.dict(os.environ, {"CRYOZETA_PASSWORD": "do-not-pass", "OPENAI_API_KEY": "do-not-pass"}), \
+                patch.object(cryozeta_local.subprocess, "Popen", side_effect=fake_popen):
+            (Path(folder) / "runner.log").touch()
+            LocalCryoZetaClient._launch(Path(folder))
+        self.assertTrue(launched["start_new_session"])
+        self.assertNotIn("CRYOZETA_PASSWORD", launched["env"])
+        self.assertNotIn("OPENAI_API_KEY", launched["env"])
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,6 +3,16 @@
 What changed in each CryoPilot release. The website and the app show these notes
 as plain text, so write them for the people who use CryoPilot, without Markdown.
 
+## 0.6.0 - 2026-12-12
+
+- Changed: the modeling agent now works like the reconstruction agent. It writes and runs short Python steps that call the modeling functions, and it can give one part of the work, such as checking one candidate model, to a sub-agent with a fresh context. It works step by step with you, or on its own when you ask it to.
+- New: when it builds a model, the modeling agent follows a modeling guide: a standard pipeline of ten stages, from checking the inputs to the final validation, and notes from experienced modelers. It reads each stage before it starts it, and it writes down why when it departs from one.
+- New: the modeling agent reads a map's header, value statistics, and surface-area curve to choose the contour. It lists weak regions from any per-residue table and removes only the regions that it or you choose. No fixed cutoff removes residues.
+- Changed: in the modeling chat, each code step is a card that holds the functions it ran. Each function step has a mark that shows whether it finished, failed, or was stopped, and a sub-agent's work is a block inside the step that started it. A step appears when it finishes, so the text no longer types out live.
+- Changed: a modeling session that continues after CryoPilot restarts keeps its conversation, but the Python variables of the earlier run are gone.
+- Changed: Stop now also ends the commands that the modeling agent was running.
+- Changed: modeling sessions made before 0.6.0 can only be viewed. To continue one, start a new modeling session in the same project. It sees the same files.
+
 ## 0.5.3 - 2026-12-10
 
 - Changed: VESPER, which fits models into maps, is now built into CryoPilot with the NVIDIA CUDA libraries it uses, so you do not need to install anything in ChimeraX for it. It uses an NVIDIA GPU (RTX 20 series or newer, with a driver for CUDA 13) and the CPU otherwise. Settings shows the GPUs it can use. The download is larger: about 500 MB, and about 1.3 GB after the first start.

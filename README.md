@@ -26,7 +26,7 @@ CryoPilot has two agents.
 
 The **reconstruction agent** processes a single-particle dataset in CryoSPARC. Starting from movies, micrographs, or a particle stack, it runs motion correction, CTF estimation, particle picking, 2D classification, ab initio reconstruction, heterogeneity analysis, and refinement. After each job it examines the results, such as class averages, maps, and FSC curves, and chooses the next job. Every job is an ordinary CryoSPARC job, so you can follow a run in the CryoSPARC interface and continue it by hand.
 
-The **modeling agent** builds an atomic model from a reconstructed map. You give it the map, its resolution, and the sequences and copy numbers of the assembly. It selects the contour level, checks the map hand, builds the model with CryoZeta, scores the density support of each residue with DAQ, removes unsupported residues, and refines the model with Phenix and Rosetta.
+The **modeling agent** builds an atomic model from a reconstructed map. You give it the map, its resolution, and the sequences and copy numbers of the assembly. It selects the contour level, checks the map hand, builds the model with CryoZeta, scores the density support of each residue with DAQ, removes unsupported residues, and refines the model with Phenix and Rosetta. Like the reconstruction agent, it works in a persistent Python environment, where the modeling steps are Python functions, and it can give a sub-task to a sub-agent. It follows a modeling guide of ten standard stages, and it works step by step with you or runs on its own when you ask.
 
 You can use both agents from a local web application or from the terminal.
 
@@ -43,7 +43,7 @@ You can use both agents from a local web application or from the terminal.
 | [`reconstruction_agent/startup_cli.py`](./reconstruction_agent/startup_cli.py) | Terminal prompts that collect the dataset description for a new reconstruction session. |
 | [`reconstruction_agent/guides/`](./reconstruction_agent/guides) | The cryo-EM processing guides that the reconstruction agent searches: the general guide and the experimental self-evolution summary. |
 | [`reconstruction_agent/tests/`](./reconstruction_agent/tests) | Unit tests for the reconstruction agent. |
-| [`modeling_agent/`](./modeling_agent) | The modeling agent, its tools, the vendored DAQ model, and its tests. |
+| [`modeling_agent/`](./modeling_agent) | The modeling agent, its modeling functions and guide, the vendored DAQ model, and its tests. |
 | [`app/`](./app) | The local web application (FastAPI server and React frontend) for both agents. |
 | [`setup.sh`](./setup.sh) | Creates the Python environments, builds the web frontend, and checks the external programs. |
 
@@ -91,7 +91,7 @@ websockets>=12          # web application only (terminal)
 requests>=2.32          # web application only (CryoZeta sign-in)
 ```
 
-The modeling agent uses Python 3.10 or newer (tested 3.11 and 3.13) and pins its dependencies in [`modeling_agent/uv.lock`](./modeling_agent/uv.lock). Its main dependencies are `openai-agents`, `numpy`, `scipy`, `gemmi`, `mrcfile`, `onnxruntime`, `matplotlib`, and `requests`.
+The modeling agent uses Python 3.10 or newer (tested 3.11 and 3.13) and pins its dependencies in [`modeling_agent/uv.lock`](./modeling_agent/uv.lock). Its main dependencies are `openai`, `anthropic`, `httpx`, `numpy`, `scipy`, `gemmi`, `mrcfile`, `onnxruntime`, `matplotlib`, and `requests`.
 
 ### External programs for the modeling agent
 
@@ -148,7 +148,7 @@ If you prefer conda, `environment.yml` creates the reconstruction environment in
 
 ## Modeling demo: validate a deposited model
 
-This demo runs the modeling agent on a public map and model pair, EMDB [EMD-29700](https://www.ebi.ac.uk/emdb/EMD-29700) (2.2 Å) with its fitted model PDB [8G3K](https://www.rcsb.org/structure/8G3K). It needs an OpenAI API key, PyMOL, ChimeraX with the QScore bundle, Phenix, and ripgrep, but not CryoSPARC or CryoZeta.
+This demo runs the modeling agent on a public map and model pair, EMDB [EMD-29700](https://www.ebi.ac.uk/emdb/EMD-29700) (2.2 Å) with its fitted model PDB [8G3K](https://www.rcsb.org/structure/8G3K). It needs an OpenAI API key, PyMOL, ChimeraX with the QScore bundle, and Phenix, but not CryoSPARC or CryoZeta.
 
 ```bash
 cd modeling_agent
@@ -161,17 +161,16 @@ export OPENAI_API_KEY=sk-...
 uv run python modeller.py "validate the model data/8g3k.pdb with map data/emd_29700.map at contour 0.56 and resolution 2.2 angstroms"
 ```
 
-**Expected output.** The terminal streams the agent's reasoning summaries, tool calls, and tool results, and ends with a written assessment of how well the model fits the map. The agent writes its files to a folder under `modeling_agent/outputs/`, for example `outputs/8g3k_validation/`:
+**Expected output.** The terminal prints each step of the agent as it finishes (its reasoning, the Python code it runs, and the modeling functions that code calls, with their results), and ends with a written assessment of how well the model fits the map. Unless the agent names another folder, each modeling function writes its files to its own folder under `modeling_agent/outputs/`, for example:
 
-- `validation_report.md` and `validation_summary.json`: the assessment and its numbers
-- `phenix_validation/`: map-model correlation (CC_mask, CC_box, CC_volume, and CC_peaks) and MolProbity results
-- `daq/`: per-residue DAQ scores as CSV, with a profile plot
-- `residue_support.csv`: residues that lie outside the density at the given contour
-- `map_views/` and `overlays_all/`: PNG images of the map and of the model in the density
+- `validation/data_8g3k__emd_29700/`: map-model correlation (phenix.map_correlations) and MolProbity results
+- `daq/data_8g3k__emd_29700/`: per-residue DAQ scores as CSV, with profile plots
+- `support/data_8g3k__emd_29700.csv`: per-residue density support at the given contour
+- `contour_views/` and `overlays/`: PNG images of the map and of the model in the density
 
-The report should find good global fit and geometry for 8G3K (CC_mask about 0.82, MolProbity score about 1.1, no Ramachandran outliers) and list a few loop and terminal segments with weaker density support. The exact wording and the set of flagged segments can differ between runs.
+The assessment should report the global fit and geometry of 8G3K with the Phenix numbers, and list the loop and terminal segments with weaker density support. The exact wording and the set of flagged segments can differ between runs.
 
-**Expected run time.** About 4 minutes (219 s in our test, with 14 tool calls), most of it spent on model requests, DAQ, and Phenix validation. We measured this on the Linux machine described in [System requirements](#system-requirements); the demo does not use a GPU, so a desktop computer with a broadband connection should take a similar time.
+**Expected run time.** Most of the run time is spent on model requests, DAQ, and Phenix validation. The demo does not use a GPU, so a desktop computer with a broadband connection runs it at about the speed of the Linux machine described in [System requirements](#system-requirements).
 
 ## Reconstruction demo: EMPIAR-10025 tutorial subset
 
@@ -297,7 +296,7 @@ read -s CRYOZETA_PASSWORD; export CRYOZETA_PASSWORD
 uv run python modeller.py "Build the most accurate atomic model supported by data/map.mrc at 3.1 Å resolution. The assembly is two copies of data/seq.fasta."
 ```
 
-Place input files under `modeling_agent/` (for example in `data/`), because the agent's tools only read and write inside its own folder. CryoZeta jobs can take hours; the agent waits for them and checks every 30 minutes. The full modeling runs in the paper took 2.6–10.8 h, most of it spent waiting for CryoZeta. If PyMOL, ChimeraX, Phenix, or Rosetta are not on `PATH`, set `PYMOL_EXECUTABLE`, `CHIMERAX_EXECUTABLE`, `PHENIX_BIN`, or `ROSETTA_BIN` and `ROSETTA3_DB`. `MODELING_MODEL` (default `gpt-5.5`, any OpenAI model), `MODELING_REASONING_EFFORT` (default `high`), and `MODELING_MAX_TURNS` (default 500) control the agent loop. See [`modeling_agent/README.md`](./modeling_agent/README.md) for each tool.
+Place input files under `modeling_agent/` (for example in `data/`), because the modeling functions only read and write inside its own folder. CryoZeta jobs can take hours; the agent waits for them and checks every 30 minutes. The full modeling runs in the paper took 2.6–10.8 h, most of it spent waiting for CryoZeta. If PyMOL, ChimeraX, Phenix, or Rosetta are not on `PATH`, set `PYMOL_EXECUTABLE`, `CHIMERAX_EXECUTABLE`, `PHENIX_BIN`, or `ROSETTA_BIN` and `ROSETTA3_DB`. `MODELING_MODEL` (default `gpt-5.5`; a Claude model needs `ANTHROPIC_API_KEY` and a Gemini model `GEMINI_API_KEY`), `MODELING_REASONING_EFFORT` (default `high`), and `MODELING_MAX_TURNS` (default 500) control the agent loop. `--resume SESSION_ID` continues an earlier session. See [`modeling_agent/README.md`](./modeling_agent/README.md) for each function.
 
 ## Where CryoPilot keeps its data
 
@@ -321,9 +320,9 @@ Language-model outputs are not deterministic, so a new run takes its own process
 # Tests
 
 ```bash
-python -m pytest reconstruction_agent/tests                  # reconstruction agent: 159 tests, about 4 s (needs pytest)
-python -m pytest app/tests                                   # web application: 134 tests (needs pytest and httpx)
-cd modeling_agent && uv run python -m unittest discover -s tests   # modeling agent: 91 tests, about 5 s
+python -m pytest reconstruction_agent/tests                  # reconstruction agent (needs pytest)
+python -m pytest app/tests                                   # web application (needs pytest and httpx)
+cd modeling_agent && uv run --with pytest python -m pytest tests   # modeling agent
 ```
 
 The tests run offline and do not need CryoSPARC, CryoZeta, or an API key.

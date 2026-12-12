@@ -35,6 +35,7 @@ from .state import (
     processing_guide,
     relion_for_new_session,
     require_model_key,
+    require_not_view_only,
     require_project,
     require_session,
     require_within_limit,
@@ -262,7 +263,10 @@ def _modeling_options(body: dict[str, Any]) -> tuple[str, str, int]:
 
 
 def _modeling_message(project: dict[str, Any], body: dict[str, Any], workspace_relative: str, text_key: str) -> str:
-    """The text the modeling agent receives: the prompt plus its attached inputs."""
+    """The text the modeling agent receives: the prompt plus its attached inputs.
+
+    Input paths are relative to the modeling workspace, the agent's working directory.
+    """
 
     prompt = str(body.get(text_key) or "").strip()
     if not prompt and body.get("objective"):
@@ -316,9 +320,7 @@ async def create_modeling_session(project_id: str, request: Request) -> dict[str
                 max_turns=max_turns,
                 env=driver_env("modeling"),
             )
-            record = store.append_modeling_event(session["id"], "user", {"text": request_text})
-            bus.publish(session["id"], {"type": "event", "event": record})
-            processes.send_message(session["id"], request_text)
+            _send_modeling_message(session["id"], request_text)
         except Exception as exc:
             _start_failed(session["id"], exc)
             raise api_error(500, f"Could not start the modeling agent: {exc}")
@@ -357,6 +359,20 @@ def delete_session(session_id: str) -> dict[str, Any]:
     processes.stop(session["id"])
     store.delete_session(session["id"])
     return {"ok": True}
+
+
+def _send_modeling_message(session_id: str, content: str) -> None:
+    """Store the user's message and send it to the driver. A message that does
+    not reach the driver is removed again, so a retry does not show it twice."""
+
+    record = store.append_modeling_event(session_id, "user", {"text": content})
+    bus.publish(session_id, {"type": "event", "event": record})
+    try:
+        processes.send_message(session_id, content, event_id=record["id"])
+    except Exception:
+        if store.delete_modeling_event(session_id, record["id"]):
+            bus.publish(session_id, {"type": "event_removed", "event_id": record["id"]})
+        raise
 
 
 def _start_failed(session_id: str, exc: Exception) -> None:
@@ -413,31 +429,41 @@ def _ensure_reconstruction_process(session: dict[str, Any]) -> None:
 
 
 def _ensure_modeling_process(session: dict[str, Any]) -> None:
-    if processes.is_alive(session["id"]):
-        return
-    config = session.get("config") or {}
-    saved = defaults()
-    model = config.get("model") or saved["modeling_model"]
-    require_model_key(provider_for_model(model))
-    store.update_session(session["id"], status="starting", last_error=None)
-    bus.publish(session["id"], {"type": "status", "state": "starting", "detail": "Starting the agent", "running": True})
-    try:
-        processes.start_modeling(
-            session["id"],
-            workspace_relative=config.get("workspace") or "workspaces/default",
-            model=model,
-            effort=config.get("reasoning_effort") or saved["modeling_effort"],
-            max_turns=int(config.get("max_turns") or saved["modeling_max_turns"]),
-            env=driver_env("modeling"),
-        )
-    except Exception as exc:
-        _start_failed(session["id"], exc)
-        raise
+    """Start the modeling driver: it resumes the session's harness session, or makes one.
+
+    One lock covers the check, the start, and the registration, so two requests
+    at once start one driver."""
+
+    with processes.modeling_start_lock:
+        if processes.is_alive(session["id"]):
+            return
+        session = store.get_session(session["id"]) or session
+        require_not_view_only(session)
+        config = session.get("config") or {}
+        saved = defaults()
+        model = config.get("model") or saved["modeling_model"]
+        require_model_key(provider_for_model(model))
+        store.update_session(session["id"], status="starting", last_error=None)
+        bus.publish(session["id"], {"type": "status", "state": "starting", "detail": "Starting the agent", "running": True})
+        try:
+            processes.start_modeling(
+                session["id"],
+                workspace_relative=config.get("workspace") or "workspaces/default",
+                model=model,
+                effort=config.get("reasoning_effort") or saved["modeling_effort"],
+                max_turns=int(config.get("max_turns") or saved["modeling_max_turns"]),
+                resume_harness_id=session.get("harness_session_id") or None,
+                env=driver_env("modeling"),
+            )
+        except Exception as exc:
+            _start_failed(session["id"], exc)
+            raise
 
 
 @app.post("/api/sessions/{session_id}/start")
 def start_session(session_id: str) -> dict[str, Any]:
     session = require_session(session_id)
+    require_not_view_only(session)
     require_within_limit(session)
     try:
         if session["kind"] == "reconstruction":
@@ -454,6 +480,7 @@ def start_session(session_id: str) -> dict[str, Any]:
 @app.post("/api/sessions/{session_id}/messages")
 async def post_message(session_id: str, request: Request) -> dict[str, Any]:
     session = require_session(session_id)
+    require_not_view_only(session)
     body = await request.json()
     require_within_limit(session)
     runtime = processes.status(session_id)
@@ -476,11 +503,10 @@ async def post_message(session_id: str, request: Request) -> dict[str, Any]:
         try:
             if session["kind"] == "reconstruction":
                 _ensure_reconstruction_process(session)
+                processes.send_message(session_id, content)
             else:
                 _ensure_modeling_process(session)
-                record = store.append_modeling_event(session_id, "user", {"text": content})
-                bus.publish(session_id, {"type": "event", "event": record})
-            processes.send_message(session_id, content)
+                _send_modeling_message(session_id, content)
         except HTTPException:
             raise
         except Exception as exc:

@@ -1,7 +1,8 @@
 """Run CryoZeta on this computer, with the same interface as the EM server client.
 
 ``LocalCryoZetaClient`` has the methods of ``CryoZetaClient`` that the agent's
-tools use (``submit_job``, ``job_status``, ``result_metadata``, ``download_result``),
+functions use (``sign_in``, ``submit_job``, ``job_status``, ``result_metadata``,
+``download_result``),
 so the tools work the same way for both. A submission writes a job folder and
 starts a runner in the background, which:
 
@@ -109,13 +110,31 @@ def _now() -> str:
 
 
 # ------------------------------------------------------------------ install and GPUs
+def _run_in_group(command: list[str], timeout: float) -> str:
+    """stdout of a short command run in its own process group. A timeout or Stop
+    (KeyboardInterrupt) ends the whole group before the exception goes on."""
+
+    process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, text=True, start_new_session=True)
+    try:
+        output, _ = process.communicate(timeout=timeout)
+    except BaseException:
+        try:
+            os.killpg(process.pid, 9)
+        except OSError:
+            pass
+        process.wait()
+        raise
+    return output
+
+
 def pixi_version(path: str | None) -> tuple[int, ...] | None:
     """(0, 84, 2) from `pixi --version`, or None when it cannot be read."""
 
     if not path:
         return None
     try:
-        output = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=15, check=False).stdout
+        output = _run_in_group([path, "--version"], timeout=15)
     except (OSError, subprocess.SubprocessError):
         return None
     match = re.search(r"(\d+)\.(\d+)\.(\d+)", output)
@@ -731,7 +750,7 @@ def new_job_id(prefix: str) -> str:
 
 
 class LocalCryoZetaClient:
-    """CryoZeta on this computer, with the methods of CryoZetaClient that the tools use."""
+    """CryoZeta on this computer, with the methods of CryoZetaClient that the modeling functions use."""
 
     def __init__(self, install_dir: str | Path, jobs_dir: str | Path, *, gpus: list[int] | None = None,
                  msa_server: str = DEFAULT_MSA_SERVER, min_free_mb: int = DEFAULT_MIN_FREE_MB,
@@ -754,7 +773,7 @@ class LocalCryoZetaClient:
             min_free_mb=int(os.environ.get("CRYOZETA_LOCAL_MIN_FREE_MB") or DEFAULT_MIN_FREE_MB),
         )
 
-    def login_from_environment(self) -> dict[str, Any]:
+    def sign_in(self, secrets: Any = None) -> dict[str, Any]:
         """Stands in for the EM server sign-in: checks that the installation is usable."""
 
         check = check_installation(self.install_dir)
@@ -766,7 +785,7 @@ class LocalCryoZetaClient:
                    protein_fasta: Path | None = None, dna_fasta: Path | None = None,
                    rna_fasta: Path | None = None, job_note: str = "") -> dict[str, Any]:
         map_path, entities = prepare_submission(map_path, resolution, protein_fasta, dna_fasta, rna_fasta)
-        self.login_from_environment()
+        self.sign_in()
 
         job_id = new_job_id(LOCAL_PREFIX)
         folder = self.jobs_dir / job_id
@@ -789,9 +808,10 @@ class LocalCryoZetaClient:
     @staticmethod
     def _launch(folder: Path) -> None:
         with open(folder / "runner.log", "ab") as log:
+            # Its own session, so the job keeps running when the agent's session stops.
             subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "run", str(folder)],
                              cwd=folder, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                             start_new_session=True)
+                             env=_child_environment(None), start_new_session=True)
 
     def _job(self, job_id: str) -> Job:
         normalized = str(job_id).strip()

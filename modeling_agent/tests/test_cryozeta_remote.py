@@ -21,7 +21,7 @@ import cryozeta_local
 import cryozeta_remote
 from cryozeta_client import CryoZetaError
 from cryozeta_remote import SSH, RemoteCryoZetaClient, SSHUnreachable, validate_host
-from tests.test_cryozeta_local import CryoZetaFixture, FakeColabFold
+from test_cryozeta_local import CryoZetaFixture, FakeColabFold
 from tools import _authenticated_cryozeta_client
 
 
@@ -30,6 +30,7 @@ class FakeSSH(SSH):
 
     def __init__(self, host, home, on_start):
         self.calls = []
+        self.envs = []
         self.home = home
         self.on_start = on_start
         self.offline = False
@@ -44,6 +45,7 @@ class FakeSSH(SSH):
             folder = Path(remote.rsplit(" ", 1)[-1].strip("'"))
             self.on_start(folder)
             return subprocess.CompletedProcess(command, 0, b'CRYOPILOT-JSON {"ok": true, "pid": 1}\n', b"")
+        self.envs.append(kwargs.pop("env", None))
         env = {**os.environ, "HOME": str(self.home), "CRYOZETA_GPU_LOCKS": str(self.home / "locks")}
         # A login script that talks must not confuse the client.
         return subprocess.run(["sh", "-c", f"echo 'Welcome to gpu-box'; {remote}"], env=env, cwd=self.home, **kwargs)
@@ -212,6 +214,47 @@ class RemoteRoutingTests(unittest.TestCase):
                 with self.assertRaisesRegex(CryoZetaError, "SSH host"):
                     _authenticated_cryozeta_client()
 
+
+class SSHCredentialTests(unittest.TestCase):
+    def test_ssh_gets_the_agent_socket_from_secrets_and_no_other_credential(self):
+        seen = {}
+
+        def fake_run(command, **kwargs):
+            seen.update(kwargs)
+            return subprocess.CompletedProcess(command, 0, b'CRYOPILOT-JSON {"ok": true}\n', b"")
+
+        with patch.dict(os.environ, {"CRYOZETA_REMOTE_HOST": "gpu-box", "OPENAI_API_KEY": "do-not-pass"}):
+            os.environ.pop("SSH_AUTH_SOCK", None)
+            client = RemoteCryoZetaClient.from_environment({"SSH_AUTH_SOCK": "/tmp/agent.sock", "CRYOZETA_PASSWORD": "x"})
+        ssh = client.ssh()
+        ssh._run = fake_run
+        ssh.run(["true"])
+        self.assertEqual(seen["env"]["SSH_AUTH_SOCK"], "/tmp/agent.sock")
+        self.assertNotIn("OPENAI_API_KEY", seen["env"])
+        self.assertNotIn("CRYOZETA_PASSWORD", seen["env"])
+        self.assertEqual(client.ssh("other-box").env, ssh.env)
+
+    def test_without_secrets_ssh_has_no_agent_socket(self):
+        with patch.dict(os.environ, {"CRYOZETA_REMOTE_HOST": "gpu-box"}):
+            client = RemoteCryoZetaClient.from_environment()
+        self.assertNotIn("SSH_AUTH_SOCK", client.ssh().env)
+
+    def test_a_stopped_ssh_call_ends_its_process_group(self):
+        import signal
+        import threading
+        import time
+
+        previous = signal.signal(signal.SIGINT, signal.default_int_handler)
+        self.addCleanup(signal.signal, signal.SIGINT, previous)
+        timer = threading.Timer(0.5, os.kill, (os.getpid(), signal.SIGINT))
+        timer.start()
+        self.addCleanup(timer.cancel)
+        ssh = SSH("gpu-box", env=dict(os.environ))
+        ssh.command = lambda args, setup="": ["sh", "-c", "sleep 30"]
+        started = time.monotonic()
+        with self.assertRaises(KeyboardInterrupt):
+            ssh.run(["anything"], timeout=60)
+        self.assertLess(time.monotonic() - started, 10)
 
 if __name__ == "__main__":
     unittest.main()

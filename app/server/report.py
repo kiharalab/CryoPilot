@@ -21,7 +21,7 @@ from ..version import VERSION
 from . import cryosparc_jobs, files as file_roots, guides, modeling_toolchain
 from .config import MODELING_SANDBOX_ROOT
 from .cryosparc_jobs import CryoSPARCError, job_type_title
-from .state import processes, store, trace_reader, usage_view
+from .state import last_root_answer, processes, store, trace_reader, usage_view
 from .trace import COMPACTION_PREFIX, TraceError
 
 REFINEMENT_TYPES = {
@@ -474,38 +474,84 @@ def _absolute(project_dir: Any, path: Any) -> str:
 
 
 # ------------------------------------------------------------------ modeling
-def _tool_runs(session_id: str) -> list[dict[str, Any]]:
-    """Each tool the modeling agent ran, in order: its arguments and its parsed result."""
+# The model's own tools; the modeling functions run inside run_code as steps of their own.
+HARNESS_TOOLS = {"run_code", "view_image", "rlm"}
 
-    runs: dict[str, dict[str, Any]] = {}
-    order = []
-    for event in store.list_modeling_events(session_id):
+
+def first_outputs(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The modeling events without repeated results: only the first ``tool_output``
+    after each ``tool_call`` of a ``call_id`` is kept (a Stop can record a second
+    one for the same step)."""
+
+    seen: set[str] = set()
+    kept = []
+    for event in events:
+        payload = event["payload"] if isinstance(event["payload"], dict) else {}
+        call_id = str(payload.get("call_id") or "")
+        if event["kind"] == "tool_call":
+            seen.discard(call_id)  # an id used again opens a new step
+        elif event["kind"] == "tool_output" and call_id:
+            if call_id in seen:
+                continue
+            seen.add(call_id)
+        kept.append(event)
+    return kept
+
+
+def _tool_runs(session_id: str) -> list[dict[str, Any]]:
+    """Each step the modeling agent ran, in order: its arguments and its parsed result.
+
+    Function steps run by agent code (with a ``parent``) are listed like the
+    tools of earlier sessions, so the report reads both the same way.
+    """
+
+    open_runs: dict[str, dict[str, Any]] = {}
+    runs: list[dict[str, Any]] = []
+    for event in first_outputs(store.list_modeling_events(session_id)):
         payload = event["payload"] if isinstance(event["payload"], dict) else {}
         call_id = str(payload.get("call_id") or event["id"])
         if event["kind"] == "tool_call":
-            runs[call_id] = {"name": payload.get("name"), "arguments": payload.get("arguments") or {}, "output": None, "text": "", "at": event["created_at"]}
-            order.append(call_id)
-        elif event["kind"] == "tool_output" and call_id in runs:
+            run = {"name": payload.get("name"), "arguments": payload.get("arguments") or {}, "output": None, "text": "", "at": event["created_at"]}
+            open_runs[call_id] = run
+            runs.append(run)
+        elif event["kind"] == "tool_output" and call_id in open_runs:
+            run = open_runs[call_id]
             text = str(payload.get("text") or "")
-            runs[call_id]["text"] = text
+            run["text"] = text
             try:
                 parsed = json.loads(text)
             except ValueError:
                 parsed = None
-            runs[call_id]["output"] = parsed if isinstance(parsed, dict) else None
-    return [runs[call_id] for call_id in order]
+            run["output"] = parsed if isinstance(parsed, dict) else None
+    return runs
 
 
-def _resolve_model_file(name: str, workspace: Path) -> Path | None:
-    candidate = Path(name)
-    options = [candidate] if candidate.is_absolute() else [workspace / candidate, MODELING_SANDBOX_ROOT / candidate]
+def step_path(name: str, workspace: Path, session: dict[str, Any] | None = None) -> Path | None:
+    """The file a step argument or result names.
+
+    Relative paths of current sessions are relative to the modeling workspace
+    (the agent's working directory); those of earlier sessions are relative to
+    the modeling sandbox. The first that exists is returned. With ``session``,
+    a path that exists in neither place is returned as the session's agent
+    would have read it; without, the answer is None.
+    """
+
+    path = Path(str(name))
+    if path.is_absolute():
+        options = [path]
+    else:
+        options = [workspace / path, MODELING_SANDBOX_ROOT / path]
     for option in options:
         try:
             if option.is_file():
                 return option
         except OSError:
             continue
-    return None
+    if session is None:
+        return None
+    if path.is_absolute():
+        return path
+    return (workspace if session.get("harness_session_id") else MODELING_SANDBOX_ROOT) / path
 
 
 def _digest(path: Path | None) -> str | None:
@@ -521,7 +567,7 @@ def choose_final_model(runs: list[dict[str, Any]], last_message: str, workspace:
     """The model the session ended with, and why it was chosen."""
 
     for name in MODEL_FILE.findall(last_message or ""):
-        found = _resolve_model_file(name, workspace)
+        found = step_path(name, workspace)
         if found is not None:
             return found, "the agent's last message names it"
     for run in reversed(runs):
@@ -529,7 +575,7 @@ def choose_final_model(runs: list[dict[str, Any]], last_message: str, workspace:
         for key in ("refined_model", "output_path", "aligned_model", "model_path"):
             value = output.get(key)
             if isinstance(value, str):
-                found = _resolve_model_file(value, workspace)
+                found = step_path(value, workspace)
                 if found is not None:
                     return found, "it is the last model a tool wrote"
     return None, ""
@@ -541,7 +587,7 @@ def _measurement_for(runs: list[dict[str, Any]], tool: str, final_digest: str | 
     results = [run for run in runs if run["name"] == tool and run["output"]]
     for run in reversed(results):
         path = run["output"].get("model_path") or run["arguments"].get("model_path")
-        found = _resolve_model_file(str(path), workspace) if path else None
+        found = step_path(str(path), workspace) if path else None
         if final_digest and _digest(found) == final_digest:
             return run["output"], True
     return (results[-1]["output"], False) if results else (None, False)
@@ -638,6 +684,8 @@ def modeling_methods(runs: list[dict[str, Any]], validation: dict[str, Any] | No
         steps.append(f"{rounds('refine_rosetta')} of relaxation in Rosetta")
     if counts.get("edit_model"):
         steps.append(f"{rounds('edit_model')} of model editing")
+    if counts.get("trim_regions"):
+        steps.append(f"{rounds('trim_regions')} of trimming residues from the model")
     if steps:
         sentences.append(f"The model went through {_list(steps)}.")
     if validation:
@@ -676,9 +724,7 @@ def _modeling_report(session: dict[str, Any]) -> dict[str, Any]:
     project = store.get_project(session["project_id"])
     workspace_relative = config.get("workspace") or file_roots.modeling_workspace_relative(project["slug"])
     workspace = MODELING_SANDBOX_ROOT / workspace_relative
-    events = store.list_modeling_events(session["id"])
-    answers = [event for event in events if event["kind"] == "answer"]
-    last_message = str(answers[-1]["payload"].get("text") or "") if answers else ""
+    last_message = last_root_answer(store.list_modeling_events(session["id"]))
     runs = _tool_runs(session["id"])
     usage_lines, usage = _usage_section(session)
 
@@ -701,7 +747,7 @@ def _modeling_report(session: dict[str, Any]) -> dict[str, Any]:
         None,
     )
     if map_path:
-        lines += ["", f"Map: {MODELING_SANDBOX_ROOT / str(map_path) if not str(map_path).startswith('/') else map_path}"]
+        lines += ["", f"Map: {step_path(str(map_path), workspace, session)}"]
 
     lines += ["", "## Validation", ""]
     rows = []
@@ -747,12 +793,18 @@ def _modeling_report(session: dict[str, Any]) -> dict[str, Any]:
     if methods:
         lines += ["", "## Draft Methods", "", methods]
 
-    if runs:
+    steps = [run for run in runs if run["name"] not in HARNESS_TOOLS]
+    if steps:
         lines += ["", "## Tools the agent ran", ""]
         tally: dict[str, int] = {}
-        for run in runs:
+        for run in steps:
             tally[run["name"]] = tally.get(run["name"], 0) + 1
         lines.append(_table(["Tool", "Times"], [[name, count] for name, count in tally.items()]))
+        code_steps = sum(run["name"] == "run_code" for run in runs)
+        sub_agents = sum(run["name"] == "rlm" for run in runs)
+        if code_steps or sub_agents:
+            lines += ["", f"The agent ran code {code_steps} time{'' if code_steps == 1 else 's'} and started "
+                          f"{sub_agents} sub-agent{'' if sub_agents == 1 else 's'}."]
         refinements = [run for run in runs if run["name"] in {"refine_phenix", "refine_rosetta"}]
         if refinements:
             rows = []
@@ -899,27 +951,99 @@ def _reconstruction_transcript(session: dict[str, Any]) -> Iterator[str]:
         yield f"\nThe rest of the transcript could not be read: {exc}\n"
 
 
-def _modeling_transcript(session: dict[str, Any]) -> Iterator[str]:
-    for event in store.list_modeling_events(session["id"]):
+def _modeling_tree(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The events as a tree: each step holds its result and the events whose
+    ``parent`` is its ``call_id`` (the functions a code step ran, or a sub-agent's work)."""
+
+    calls: dict[str, dict[str, Any]] = {}
+    roots: list[dict[str, Any]] = []
+    for event in first_outputs(events):
         payload = event["payload"] if isinstance(event["payload"], dict) else {}
-        when = _when(event["created_at"])
-        kind = event["kind"]
-        if kind == "user":
-            yield f"### You ({when})\n\n{payload.get('text') or ''}\n\n"
-        elif kind == "answer":
-            yield f"### Agent ({when})\n\n{payload.get('text') or ''}\n\n"
-        elif kind == "reasoning":
-            yield f"### Reasoning ({when})\n\n{payload.get('text') or ''}\n\n"
-        elif kind == "tool_call":
-            arguments = json.dumps(payload.get("arguments"), indent=2, ensure_ascii=False, default=str)
-            yield f"### Tool: {payload.get('name') or 'tool'} ({when})\n\n{_fenced(arguments, 'json')}\n\n"
-        elif kind == "tool_output":
-            parts = [f"**Result** ({when})", "", _fenced(str(payload.get("text") or "(no output)"))]
-            if payload.get("images"):
-                parts += ["", _image_note(len(payload["images"]))]
-            yield "\n".join(parts) + "\n\n"
-        elif kind == "error":
-            yield f"### Error ({when})\n\n{payload.get('message') or payload.get('text') or ''}\n\n"
+        call_id = str(payload.get("call_id") or "")
+        if event["kind"] == "tool_output" and call_id in calls and calls[call_id]["output"] is None:
+            calls[call_id]["output"] = payload
+            continue
+        node = {"kind": event["kind"], "payload": payload, "when": _when(event["created_at"]), "output": None, "children": []}
+        if event["kind"] == "tool_call" and call_id:
+            calls[call_id] = node
+        parent = calls.get(str(payload.get("parent") or ""))
+        (parent["children"] if parent is not None else roots).append(node)
+    return roots
+
+
+def _quoted(lines: list[str]) -> list[str]:
+    """The lines as a Markdown block quote, one level deeper."""
+
+    split = [part for line in lines for part in line.split("\n")]
+    return [f"> {line}" if line else ">" for line in split]
+
+
+def _code_output_lines(text: str) -> list[str]:
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        parsed = None
+    if not isinstance(parsed, dict):
+        return [_fenced(text or "(no output)")]
+    lines: list[str] = []
+    for key in ("stdout", "stderr", "traceback", "error"):
+        if parsed.get(key):
+            lines += [f"{key}:", "", _fenced(str(parsed[key])), ""]
+    return lines or ["(no output)"]
+
+
+def _modeling_node_lines(node: dict[str, Any]) -> list[str]:
+    payload, when, kind = node["payload"], node["when"], node["kind"]
+    if kind == "user":
+        return [f"### You ({when})", "", str(payload.get("text") or "")]
+    if kind == "answer":
+        return [f"### Agent ({when})", "", str(payload.get("text") or "")]
+    if kind == "reasoning":
+        return [f"### Reasoning ({when})", "", str(payload.get("text") or "")]
+    if kind == "error":
+        return [f"### Error ({when})", "", str(payload.get("message") or payload.get("text") or "")]
+    output = node["output"]
+    if kind == "tool_output":  # a result whose step was not recorded
+        output, payload = payload, {"name": payload.get("name")}
+    elif kind != "tool_call":
+        return []
+    name = str(payload.get("name") or "tool")
+    arguments = payload.get("arguments")
+    if name == "rlm":
+        task = str((arguments or {}).get("task") or "") if isinstance(arguments, dict) else str(arguments or "")
+        first = task.strip().splitlines()[0] if task.strip() else ""
+        lines = [f"### Sub-agent: {first} ({when})", ""]
+        if task.strip() != first:
+            lines += ["Task:", "", task, ""]
+    elif name == "run_code" and isinstance(arguments, dict) and isinstance(arguments.get("code"), str):
+        lines = [f"### Code ({when})", "", _fenced(arguments["code"], "python"), ""]
+    else:
+        lines = [f"### Tool: {name} ({when})", "", _fenced(json.dumps(arguments, indent=2, ensure_ascii=False, default=str), "json"), ""]
+    for child in node["children"]:
+        child_lines = _modeling_node_lines(child)
+        if child_lines:
+            lines += _quoted(child_lines) + [""]
+    if output is None:
+        lines.append("_[this step has no recorded result]_")
+        return lines
+    text = str(output.get("text") or "")
+    failed = output.get("ok") is False
+    if name == "rlm":
+        lines += ["**Sub-agent report**" + (" (failed)" if failed else ""), "", text or "(no report)"]
+    elif name == "run_code":
+        lines += ["**Output**" + (" (failed)" if failed else ""), ""] + _code_output_lines(text)
+    else:
+        lines += ["**Result**" + (" (failed)" if failed else ""), "", _fenced(text or "(no output)")]
+    if output.get("images"):
+        lines += ["", _image_note(len(output["images"]))]
+    return lines
+
+
+def _modeling_transcript(session: dict[str, Any]) -> Iterator[str]:
+    for node in _modeling_tree(store.list_modeling_events(session["id"])):
+        lines = _modeling_node_lines(node)
+        if lines:
+            yield "\n".join(lines).rstrip() + "\n\n"
 
 
 def transcript_markdown(session: dict[str, Any]) -> Iterable[str]:
@@ -949,7 +1073,7 @@ def transcript_jsonl(session: dict[str, Any]) -> Iterable[str]:
         return json.dumps(record, ensure_ascii=False, default=str) + "\n"
 
     if session["kind"] == "modeling":
-        for event in store.list_modeling_events(session["id"]):
+        for event in first_outputs(store.list_modeling_events(session["id"])):
             yield line({"kind": event["kind"], "created_at": event["created_at"], "payload": _without_images(event["payload"])})
         return
     harness_id = session.get("harness_session_id")

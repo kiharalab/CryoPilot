@@ -16,7 +16,7 @@ const TOOLS = [
   { key: 'phenix', label: 'Phenix', use: 'Real-space refinement and validation', optional: true },
   { key: 'rosetta', label: 'Rosetta', use: 'Density-guided refinement', optional: true },
   { key: 'rosetta_database', label: 'Rosetta database', use: 'Needed by Rosetta', optional: true },
-  { key: 'ripgrep', label: 'ripgrep', use: 'Fast search in the workspace', optional: true },
+  { key: 'ripgrep', label: 'ripgrep', use: "Fast text search for the agent's shell commands", optional: true },
 ]
 
 const POLL_MS = 2500

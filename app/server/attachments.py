@@ -4,7 +4,8 @@ The modeling agent's tools refuse any path outside its sandbox (they resolve
 symlinks first), so every attachment that does not already live in the
 project's modeling workspace is copied, never linked, into its ``data/``
 folder. ``materialize`` returns one line per input for the "Inputs:" list
-appended to the agent's message.
+appended to the agent's message, with the path relative to the workspace,
+which is the agent's working directory.
 """
 
 from __future__ import annotations
@@ -40,16 +41,15 @@ def materialize(project: dict[str, Any], attachments: list[dict[str, Any]]) -> l
     workspace = file_roots.modeling_workspace(project["slug"])
     data_dir = workspace / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
-    workspace_relative = file_roots.modeling_workspace_relative(project["slug"])
     lines: list[str] = []
     for attachment in attachments:
         if not isinstance(attachment, dict):
             raise AttachmentError("Each attachment must be an object.")
         kind = attachment.get("type")
         if kind == "cryosparc_map":
-            line = _cryosparc_map(project, attachment, data_dir, workspace_relative)
+            line = _cryosparc_map(project, attachment, data_dir)
         elif kind == "file":
-            line = _project_file(project, attachment, workspace, data_dir, workspace_relative)
+            line = _project_file(project, attachment, workspace, data_dir)
         else:
             raise AttachmentError(f"Unknown attachment type: {kind!r}.")
         if line not in lines:
@@ -87,7 +87,7 @@ def _describe(project_uid: str, job: dict[str, Any], volume: dict[str, Any]) -> 
     return ", ".join(parts)
 
 
-def _cryosparc_map(project: dict[str, Any], attachment: dict[str, Any], data_dir: Path, workspace_relative: str) -> str:
+def _cryosparc_map(project: dict[str, Any], attachment: dict[str, Any], data_dir: Path) -> str:
     session_id = str(attachment.get("session_id") or "").strip()
     job_uid = str(attachment.get("job_uid") or "").strip()
     name = str(attachment.get("name") or "").strip()
@@ -106,7 +106,7 @@ def _cryosparc_map(project: dict[str, Any], attachment: dict[str, Any], data_dir
             volume = {**volume, "resolution_A": described[0]["resolution_A"], "resolution_from": described[0]["resolution_from"]}
     target = data_dir / cryosparc_jobs.volume_filename(bound.project_uid, job_uid, volume["name"])
     _copy(source, target)
-    return f"Density map: {workspace_relative}/data/{target.name} ({_describe(bound.project_uid, job, volume)})"
+    return f"Density map: data/{target.name} ({_describe(bound.project_uid, job, volume)})"
 
 
 # ------------------------------------------------------------ project files
@@ -134,7 +134,7 @@ def _cryosparc_root_file(project: dict[str, Any], root: str, path: str) -> tuple
     return candidate, bound.project_uid
 
 
-def _project_file(project: dict[str, Any], attachment: dict[str, Any], workspace: Path, data_dir: Path, workspace_relative: str) -> str:
+def _project_file(project: dict[str, Any], attachment: dict[str, Any], workspace: Path, data_dir: Path) -> str:
     root = str(attachment.get("root") or "").strip()
     path = str(attachment.get("path") or "").strip().lstrip("/")
     if not root or not path:
@@ -153,11 +153,10 @@ def _project_file(project: dict[str, Any], attachment: dict[str, Any], workspace
     label = _category_label(source.name)
     if root == "modeling":
         # Already inside the agent's sandbox: refer to it where it is.
-        relative = source.relative_to(workspace.resolve()).as_posix()
-        return f"{label}: {workspace_relative}/{relative}"
+        return f"{label}: {source.relative_to(workspace.resolve()).as_posix()}"
     target = _target_for(data_dir, prefix + source.name, source)
     _copy(source, target)
-    return f"{label}: {workspace_relative}/data/{target.name}"
+    return f"{label}: data/{target.name}"
 
 
 # ------------------------------------------------------------------ copying

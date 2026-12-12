@@ -8,13 +8,21 @@ Server -> driver (stdin, one JSON object per line):
 
 Driver -> server (stdout, one JSON object per line):
     {"event": "status", "state": "...", "detail": "..."}
-    {"event": "session", "harness_session_id": "..."}          (reconstruction)
-    {"event": "reasoning" | "tool_call" | "tool_output" | "answer" | "user", ...}  (modeling)
-    {"event": "delta", "channel": "reasoning" | "answer", "text": "..."}  (modeling, not persisted)
-    {"event": "final", "text": "..."}
+    {"event": "session", "harness_session_id": "..."}          once the harness session exists
+    {"event": "scope", "project_uid": "...", "workspace_uid": "..."}   (reconstruction)
+    {"event": "user_turn_accepted"}                             a message was taken up
+    {"event": "reasoning" | "answer", "text": "...", "parent"?: "..."}            (modeling)
+    {"event": "tool_call", "name": "...", "call_id": "...", "arguments": {...}, "parent"?: "..."}  (modeling)
+    {"event": "tool_output", "name": "...", "call_id": "...", "text": "...", "images": [...], "ok": true,
+     "parent"?: "..."}                                          (modeling)
     {"event": "usage", "model": "...", "input_tokens": 0, "cached_tokens": 0, "cache_write_tokens": 0,
      "cache_write_long_tokens": 0, "output_tokens": 0}          after each model response
+    {"event": "turn_end", "outcome": "completed" | "interrupted" | "error"}
     {"event": "error", "message": "..."}
+
+``parent`` is the ``call_id`` of the step a modeling event belongs to: the
+``run_code`` call whose code ran a function, or the ``rlm`` step whose
+sub-agent did the work. Top-level events have no ``parent``.
 
 Everything the drivers print through ``print`` goes to stderr so that stdout
 stays a clean event stream; the server records stderr as the console log.
@@ -22,12 +30,12 @@ stays a clean event stream; the server records stderr as the console log.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import queue
 import sys
 import threading
+import time
 from typing import Any, Callable
 
 
@@ -55,7 +63,7 @@ class RunGate:
 
     A run pauses between model requests, so a tool or CryoSPARC job under way
     finishes first and the agent keeps its whole state. Stopping the turn still
-    works during a hold: it raises in the blocking wait and cancels the async one.
+    works during a hold: the SIGINT raises in the wait.
     """
 
     def __init__(self, status: Callable[[str, str], None]) -> None:
@@ -79,24 +87,18 @@ class RunGate:
             pass
         self._status("running", "Agent is working")
 
-    async def hold_async(self) -> None:
-        if self._open.is_set():
-            return
-        self._status("paused", self._detail)
-        while not self._open.is_set():
-            await asyncio.sleep(0.25)
-        self._status("running", "Agent is working")
-
 
 class CommandReader:
     """Background reader that turns stdin lines into a queue of commands.
 
     Pause and resume go straight to the gate, because the queue is read only
-    between turns.
+    between turns. With ``stamp``, each queued command gets ``received_at``,
+    the ``time.monotonic()`` when it was read.
     """
 
-    def __init__(self, gate: RunGate | None = None) -> None:
+    def __init__(self, gate: RunGate | None = None, *, stamp: bool = False) -> None:
         self._gate = gate
+        self._stamp = stamp
         self.queue: queue.Queue[dict[str, Any] | None] = queue.Queue()
         self._thread = threading.Thread(target=self._run, name="stdin-reader", daemon=True)
         self._thread.start()
@@ -117,6 +119,8 @@ class CommandReader:
             elif self._gate is not None and command.get("op") == "resume":
                 self._gate.resume()
             else:
+                if self._stamp:
+                    command["received_at"] = time.monotonic()
                 self.queue.put(command)
         self.queue.put(None)
 

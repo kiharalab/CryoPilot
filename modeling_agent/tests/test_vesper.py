@@ -132,11 +132,10 @@ class VesperTests(unittest.TestCase):
         commands = []
         def fake_run(command, **kwargs):
             commands.append(command)
-            self.assertTrue(kwargs["start_new_session"])
             config = json.loads(Path(command[2]).read_text())
             self.assertEqual(config["top_n"], 2)
             return subprocess.CompletedProcess(command, 0, stdout="log line\n" + json.dumps(FIT), stderr="")
-        with patch.object(vesper_align.subprocess, "run", fake_run):
+        with patch.object(vesper_align.process_group, "run", fake_run):
             result = self.fit(search=vesper_align.run_fit)
         self.assertEqual(commands[0][:2], [sys.executable, str(vesper_align.FIT_SCRIPT)])
         self.assertEqual(result["dot_score"], 100)
@@ -147,7 +146,7 @@ class VesperTests(unittest.TestCase):
              r"VESPER stopped \(exit code -11\): Segmentation fault"),
         ]
         for completed, message in failures:
-            with patch.object(vesper_align.subprocess, "run", lambda command, **kwargs: completed):
+            with patch.object(vesper_align.process_group, "run", lambda command, **kwargs: completed):
                 with self.assertRaisesRegex(RuntimeError, message):
                     vesper_align.status()
 

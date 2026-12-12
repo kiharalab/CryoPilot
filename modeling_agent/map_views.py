@@ -98,10 +98,52 @@ def contour_views(data, origin, step, levels, output: Path, title: str = "") -> 
     return stats
 
 
-def parse_selection(selection: str, atoms) -> np.ndarray:
-    """Boolean mask for 'all', 'chain A', 'resi 10-40', or terms joined with 'and'."""
+REGION = re.compile(r"^(-?\d+)([A-Za-z]?)(?:-(-?\d+)([A-Za-z]?))?$")
+
+
+def parse_region(text: str) -> tuple[str, tuple[int, str], tuple[int, str]]:
+    """'A:12-40' -> ('A', (12, ''), (40, '')); 'A:52A' -> ('A', (52, 'A'), (52, 'A')).
+
+    Residues are ordered by number, then insertion code, with no code first (52, 52A,
+    52B, 53). A region covers the residues from START to END in that order, both
+    included. A bound without an insertion code is the residue without one, so "A:50-52"
+    keeps 52A and "A:52-52B" covers 52, 52A, and 52B.
+    """
+    chain, separator, residues = str(text).strip().rpartition(":")
+    match = REGION.match(residues.strip()) if separator and chain.strip() else None
+    if not match:
+        raise ValueError(f"Region {text!r} must look like 'A:12-40', 'A:7', or 'A:52A' (chain as named in the file).")
+    start_number, start_code, end_number, end_code = match.groups()
+    start = (int(start_number), start_code.upper())
+    end = start if end_number is None else (int(end_number), end_code.upper())
+    if end < start:
+        raise ValueError(f"Region {text!r} ends before it starts.")
+    return chain.strip(), start, end
+
+
+def is_region_selection(selection) -> bool:
+    """True for a region string, a comma-separated list of them, or a list of them."""
+    if isinstance(selection, (list, tuple)):
+        return bool(selection)
+    text = str(selection).strip()
+    return ":" in text and not re.search(r"\b(chain|resi)\b", text, flags=re.I)
+
+
+def parse_selection(selection, atoms) -> np.ndarray:
+    """Boolean mask for 'all', 'chain A', 'resi 10-40', terms joined with 'and', or regions.
+
+    Regions are find_regions/trim_regions strings such as "A:50-52A", given as a list or
+    separated by commas; an atom is selected when its residue is in any of them.
+    """
     keep = np.ones(len(atoms["chain"]), dtype=bool)
-    text = selection.strip()
+    if is_region_selection(selection):
+        texts = selection if isinstance(selection, (list, tuple)) else str(selection).split(",")
+        regions = [parse_region(text) for text in texts if str(text).strip()]
+        icodes = atoms.get("icode", np.full(len(atoms["chain"]), ""))
+        keys = list(zip(atoms["chain"].tolist(), atoms["resi"].tolist(), icodes.tolist()))
+        return np.array([any(chain == name and start <= (number, code) <= end for name, start, end in regions)
+                         for chain, number, code in keys], dtype=bool)
+    text = str(selection).strip()
     if text.lower() in ("", "all"):
         return keep
     for term in re.split(r"\s+and\s+", text, flags=re.I):
@@ -114,7 +156,8 @@ def parse_selection(selection: str, atoms) -> np.ndarray:
             a = int(m.group(1)); b = int(m.group(2)) if m.group(2) else a
             keep &= (atoms["resi"] >= min(a, b)) & (atoms["resi"] <= max(a, b))
             continue
-        raise ValueError(f"Unsupported selection term {term!r}; use 'all', 'chain X', 'resi a-b', joined by 'and'.")
+        raise ValueError(f"Unsupported selection term {term!r}; use 'all', 'chain X', 'resi a-b', joined by 'and', "
+                         "or regions such as 'A:50-52A, B:7'.")
     return keep
 
 
@@ -124,12 +167,12 @@ def read_atoms(path: Path) -> dict:
     structure = gemmi.read_structure(str(path))
     if len(structure) != 1:
         raise ValueError("Render one candidate model at a time.")
-    rows = [(ch.name, res.seqid.num, a.pos.x, a.pos.y, a.pos.z, a.b_iso, a.occ, a.name)
+    rows = [(ch.name, res.seqid.num, res.seqid.icode.strip().upper(), a.pos.x, a.pos.y, a.pos.z, a.b_iso, a.occ, a.name)
             for ch in structure[0] for res in ch for a in res]
     if not rows:
         raise ValueError("Model has no atoms.")
-    chain, resi, x, y, z, b, occ, name = zip(*rows)
-    return {"chain": np.array(chain), "resi": np.array(resi), "xyz": np.c_[x, y, z],
+    chain, resi, icode, x, y, z, b, occ, name = zip(*rows)
+    return {"chain": np.array(chain), "resi": np.array(resi), "icode": np.array(icode), "xyz": np.c_[x, y, z],
             "b": np.array(b, dtype=float), "occ": np.array(occ, dtype=float), "name": np.array(name)}
 
 

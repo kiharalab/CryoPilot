@@ -1,11 +1,11 @@
-// Live view of one session: its transcript, agent status, and the modeling
-// agent's streaming text. Loads history over REST, then follows the SSE feed
+// Live view of one session: its transcript and agent status. Loads history over REST, then follows the SSE feed
 // from where the history ended. Status changes are merged into the store so
 // the sidebar and the header follow along.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { isActiveState } from '../lib/format'
 import { useApp } from '../store/app'
+import { mergeById, removeById } from './eventList'
 
 /** The trace endpoint returns at most this many reconstruction items per call. */
 const TRACE_PAGE = 5000
@@ -13,21 +13,6 @@ const TRACE_PAGE = 5000
 const RECURSIVE_POLL_MS = 8000
 /** After this many dropped connections in a row, ask the server why over REST. */
 const PROBE_AFTER_FAILURES = 3
-const EMPTY_PENDING = { reasoning: '', answer: '' }
-
-function mergeById(existing, incoming) {
-  if (!incoming?.length) return existing
-  const seen = new Set(existing.map((entry) => entry.id))
-  const additions = incoming.filter((entry) => !seen.has(entry.id))
-  if (!additions.length) return existing
-  const merged = [...existing, ...additions]
-  // A live event can arrive before the catch-up request that fetches the
-  // records published just before it; keep the records in id order so tool
-  // calls still precede their outputs.
-  const last = existing[existing.length - 1]?.id
-  if (additions.some((entry) => entry.id < last)) merged.sort((a, b) => a.id - b.id)
-  return merged
-}
 
 function statusFromRuntime(runtime) {
   return {
@@ -38,11 +23,12 @@ function statusFromRuntime(runtime) {
 }
 
 /**
- * Returns {status, items, events, recursiveCalls, pending, loading, error,
- * agentError, lastTurn, activeSince, connected, refresh, reload}.
+ * Returns {status, items, events, recursiveCalls, loading, error,
+ * agentError, lastTurn, activeSince, connected, removedMessage, refresh, reload}.
  *   items/recursiveCalls  reconstruction transcript (trace.py nodes)
  *   events                modeling events
- *   pending               streaming modeling text {reasoning, answer}
+ *   removedMessage        {id, text} of the last user message the server took back
+ *                         because the agent never received it, or null
  *   error                 the history could not be loaded
  *   agentError            an error the agent reported on the live feed
  *   activeSince           ms timestamp when this view saw the agent start working; a pause keeps it
@@ -55,8 +41,8 @@ export function useSessionStream(session) {
   const [status, setStatus] = useState(() => statusFromRuntime(session?.runtime))
   const [items, setItems] = useState([])
   const [events, setEvents] = useState([])
+  const [removedMessage, setRemovedMessage] = useState(null)
   const [recursiveCalls, setRecursiveCalls] = useState([])
-  const [pending, setPending] = useState(EMPTY_PENDING)
   const [loading, setLoading] = useState(Boolean(sessionId))
   const [error, setError] = useState('')
   const [agentError, setAgentError] = useState('')
@@ -67,23 +53,30 @@ export function useSessionStream(session) {
   const [attempt, setAttempt] = useState(0)
 
   const cursorRef = useRef(0)
+  // The events as last set, so a removal can see a record that arrived in the same tick.
+  const eventsRef = useRef([])
+  // Ids the server took back: a catch-up request answered before the removal must not bring them back.
+  const removedRef = useRef(new Set())
+  const updateEvents = useCallback((change) => {
+    const next = change(eventsRef.current)
+    if (next === eventsRef.current) return
+    eventsRef.current = next
+    setEvents(next)
+  }, [])
   // null until the first status event: a snapshot of a turn already under
   // way does not tell when that turn started.
   const activeRef = useRef(null)
   const pausedRef = useRef(false)
-  // Streaming deltas arrive per token; they are buffered and flushed once per frame.
-  const deltaRef = useRef({ reasoning: '', answer: '' })
-  const frameRef = useRef(0)
 
   const applyTrace = useCallback((trace) => {
     if (trace.kind === 'modeling') {
-      setEvents((current) => mergeById(current, trace.events))
+      updateEvents((current) => mergeById(current, trace.events, removedRef.current))
     } else {
       setItems((current) => mergeById(current, trace.items))
       if (trace.recursive_calls) setRecursiveCalls(trace.recursive_calls)
     }
     if (trace.cursor) cursorRef.current = Math.max(cursorRef.current, trace.cursor)
-  }, [])
+  }, [updateEvents])
 
   const refreshTail = useCallback(async () => {
     if (!sessionId) return
@@ -105,36 +98,16 @@ export function useSessionStream(session) {
     let failures = 0
     cursorRef.current = 0
     activeRef.current = null
-    deltaRef.current = { reasoning: '', answer: '' }
     setItems([])
+    eventsRef.current = []
+    removedRef.current = new Set()
     setEvents([])
+    setRemovedMessage(null)
     setRecursiveCalls([])
-    setPending(EMPTY_PENDING)
     setError('')
     setAgentError('')
     setConnected(true)
     setLoading(true)
-
-    const flushDeltas = () => {
-      frameRef.current = 0
-      const buffered = deltaRef.current
-      if (!buffered.reasoning && !buffered.answer) return
-      deltaRef.current = { reasoning: '', answer: '' }
-      setPending((current) => ({
-        reasoning: current.reasoning + buffered.reasoning,
-        answer: current.answer + buffered.answer,
-      }))
-    }
-
-    const clearPending = (channel) => {
-      if (channel) {
-        deltaRef.current = { ...deltaRef.current, [channel]: '' }
-        setPending((current) => (current[channel] ? { ...current, [channel]: '' } : current))
-      } else {
-        deltaRef.current = { reasoning: '', answer: '' }
-        setPending(EMPTY_PENDING)
-      }
-    }
 
     const onStatus = (event) => {
       const next = { state: event.state || 'stopped', detail: event.detail || '', running: Boolean(event.running) }
@@ -143,7 +116,6 @@ export function useSessionStream(session) {
       const inTurn = active || (next.running && next.state === 'paused')
       if (inTurn && activeRef.current === false) setActiveSince(Date.now())
       if (!inTurn) setActiveSince(null)
-      if (!active) clearPending()
       if (active) setAgentError('')
       if (active && pausedRef.current) setResumedAt(Date.now())
       pausedRef.current = next.running && next.state === 'paused'
@@ -176,20 +148,21 @@ export function useSessionStream(session) {
         case 'event': {
           const record = event.event
           if (!record) break
-          setEvents((current) => mergeById(current, [record]))
+          updateEvents((current) => mergeById(current, [record], removedRef.current))
           if (record.id) cursorRef.current = Math.max(cursorRef.current, record.id)
-          if (record.kind === 'answer') clearPending('answer')
-          if (record.kind === 'reasoning') clearPending('reasoning')
           break
         }
-        case 'delta': {
-          const channel = event.channel === 'answer' ? 'answer' : 'reasoning'
-          deltaRef.current = { ...deltaRef.current, [channel]: deltaRef.current[channel] + (event.text || '') }
-          if (!frameRef.current) frameRef.current = requestAnimationFrame(flushDeltas)
+        case 'event_removed': {
+          // A message the agent never received: the server deleted it, so the transcript drops it too.
+          const id = Number(event.event_id)
+          if (!id) break
+          removedRef.current.add(id)
+          const { list, removed } = removeById(eventsRef.current, id)
+          updateEvents(() => list)
+          if (removed?.kind === 'user') setRemovedMessage({ id, text: String(removed.payload?.text || '') })
           break
         }
         case 'turn_end':
-          clearPending()
           setLastTurn({ outcome: event.outcome, at: Date.now() })
           break
         case 'session':
@@ -268,11 +241,9 @@ export function useSessionStream(session) {
     return () => {
       cancelled = true
       window.clearTimeout(retryTimer)
-      if (frameRef.current) cancelAnimationFrame(frameRef.current)
-      frameRef.current = 0
       source?.close()
     }
-  }, [sessionId, attempt, applyTrace, refreshTail])
+  }, [sessionId, attempt, applyTrace, refreshTail, updateEvents])
 
   // Sub-agent metadata is not streamed; poll it while the agent works. The
   // refresh on turn_end picks up the final state.
@@ -294,7 +265,6 @@ export function useSessionStream(session) {
     items,
     events,
     recursiveCalls,
-    pending,
     loading,
     error,
     agentError,
@@ -302,6 +272,7 @@ export function useSessionStream(session) {
     activeSince,
     resumedAt,
     connected,
+    removedMessage,
     refresh: refreshTail,
     reload,
   }

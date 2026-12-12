@@ -85,7 +85,8 @@ function modelChoice(session) {
  * onSent({text, attachments, baseline}) after the server accepted a message;
  * baseline is userCount from before sending, since the transcript may record
  * the message before the request returns.
- * Ref: {focus()}
+ * Ref: {focus(), restore(text)}: restore puts back a message that did not reach
+ * the agent, unless the user has started typing a new one.
  */
 export const ChatComposer = forwardRef(function ChatComposer(
   { session, active, paused = false, alive, resumable = false, stopping, userCount = 0, onSent, onStop },
@@ -102,7 +103,14 @@ export const ChatComposer = forwardRef(function ChatComposer(
   const composerRef = useRef(null)
   const modeling = session.kind === 'modeling'
 
-  useImperativeHandle(ref, () => ({ focus: () => composerRef.current?.focus() }), [])
+  useImperativeHandle(
+    ref,
+    () => ({
+      focus: () => composerRef.current?.focus(),
+      restore: (text) => setDraft((current) => (current.trim() ? current : text)),
+    }),
+    [],
+  )
 
   useEffect(() => {
     writeDraft(session.id, draft)

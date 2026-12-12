@@ -18,8 +18,8 @@ from typing import Any, Callable
 from .config import (
     DRIVERS_DIR,
     HARNESS_SESSION_DB,
-    MODELING_MEMORY_DB,
     MODELING_PYTHON,
+    MODELING_SESSION_DB,
     MODELING_SANDBOX_ROOT,
     RECONSTRUCTION_PYTHON,
 )
@@ -53,6 +53,12 @@ MANAGED_ENV = (
 )
 
 
+# How long a driver has after SIGTERM to end the commands it started, before SIGKILL.
+TERMINATE_GRACE_SECONDS = 10.0
+# How long a failed send waits for the dead driver's last events, for its own error text.
+EXIT_MESSAGE_WAIT_SECONDS = 0.3
+
+
 class AgentProcess:
     def __init__(
         self,
@@ -63,6 +69,7 @@ class AgentProcess:
         env: dict[str, str],
         on_event: EventCallback,
         on_log: LogCallback,
+        terminate_before_kill: bool = False,
     ) -> None:
         self.session_id = session_id
         self.command = command
@@ -75,6 +82,14 @@ class AgentProcess:
         self.message_waiting = False
         # Set when the app itself stops the process, so its exit is not a failure.
         self.stop_requested = False
+        # A driver that is stuck after Stop gets SIGTERM, so it can end the
+        # commands it started, before SIGKILL.
+        self.terminate_before_kill = terminate_before_kill
+        # The driver's last error message, for a start that fails at once.
+        self.last_error = ""
+        # The stored user event of a message sent but not yet taken up; it is
+        # removed if the driver exits without taking the message up.
+        self.waiting_event_id: int | None = None
         self._on_event = on_event
         self._on_log = on_log
         self._stdin_lock = threading.Lock()
@@ -93,7 +108,8 @@ class AgentProcess:
             # reaches only the server, which then stops the driver in order.
             start_new_session=True,
         )
-        threading.Thread(target=self._pump_stdout, name=f"stdout-{session_id}", daemon=True).start()
+        self._stdout_thread = threading.Thread(target=self._pump_stdout, name=f"stdout-{session_id}", daemon=True)
+        self._stdout_thread.start()
         threading.Thread(target=self._pump_stderr, name=f"stderr-{session_id}", daemon=True).start()
 
     # ---------------------------------------------------------------- pumping
@@ -112,6 +128,10 @@ class AgentProcess:
                 continue
             if event.get("event") == "user_turn_accepted":
                 self.message_waiting = False
+                self.waiting_event_id = None
+                self.last_error = ""
+            if event.get("event") == "error":
+                self.last_error = str(event.get("message") or "")
             if event.get("event") == "status":
                 if event.get("state") == "idle" and self.message_waiting:
                     continue
@@ -126,6 +146,10 @@ class AgentProcess:
                     pipe.close()
                 except OSError:
                     pass
+        if self.message_waiting and self.waiting_event_id is not None and not self.stop_requested:
+            # The driver ended before it took the message up: it was never delivered.
+            self._on_event(self.session_id, {"event": "undelivered", "event_id": self.waiting_event_id})
+            self.waiting_event_id = None
         if self.state not in {"stopped", "error"}:
             # The process went away by itself (out of memory, killed, a crash).
             failed = self.returncode != 0 and not self.stop_requested
@@ -152,9 +176,17 @@ class AgentProcess:
             pass
 
     # --------------------------------------------------------------- commands
+    def exit_message(self) -> str:
+        """Why the process is not running: the driver's own error when it gave one."""
+
+        self.process.poll()
+        if threading.current_thread() is not self._stdout_thread:
+            self._stdout_thread.join(timeout=EXIT_MESSAGE_WAIT_SECONDS)  # its last events, the error among them
+        return self.last_error or "The agent process is not running"
+
     def send(self, command: dict[str, Any]) -> None:
         if self.process.poll() is not None or self.process.stdin is None:
-            raise RuntimeError("The agent process is not running")
+            raise RuntimeError(self.exit_message())
         with self._stdin_lock:
             self.process.stdin.write(json.dumps(command, ensure_ascii=False) + "\n")
             self.process.stdin.flush()
@@ -182,6 +214,13 @@ class AgentProcess:
             return
         except subprocess.TimeoutExpired:
             pass
+        if self.terminate_before_kill and self.process.poll() is None:
+            self.process.send_signal(signal.SIGTERM)
+            try:
+                self.process.wait(timeout=TERMINATE_GRACE_SECONDS)
+                return
+            except subprocess.TimeoutExpired:
+                pass
         self.process.kill()
         self.process.wait(timeout=5)
 
@@ -194,6 +233,9 @@ class ProcessManager:
     def __init__(self, *, on_event: EventCallback, on_log: LogCallback) -> None:
         self._processes: dict[str, AgentProcess] = {}
         self._lock = threading.Lock()
+        # Held across "is a driver running?", the start, and the registration of
+        # a modeling driver, so two requests cannot start two drivers for one session.
+        self.modeling_start_lock = threading.RLock()
         self._on_event = on_event
         self._on_log = on_log
 
@@ -270,43 +312,49 @@ class ProcessManager:
         model: str,
         effort: str,
         max_turns: int = 500,
+        resume_harness_id: str | None = None,
         env: dict[str, str] | None = None,
-        memory_db: Path = MODELING_MEMORY_DB,
+        session_db: Path = MODELING_SESSION_DB,
     ) -> AgentProcess:
-        if self.is_alive(session_id):
-            raise RuntimeError("This session already has a running agent process")
-        command = [
-            MODELING_PYTHON,
-            str(DRIVERS_DIR / "modeling_driver.py"),
-            "--session-id",
-            session_id,
-            "--memory-db",
-            str(memory_db),
-            "--workspace",
-            workspace_relative,
-            "--model",
-            model,
-            "--effort",
-            effort,
-            "--max-turns",
-            str(max_turns),
-        ]
-        process = AgentProcess(
-            session_id,
-            command,
-            cwd=MODELING_SANDBOX_ROOT,
-            env=self._base_env({"MODELING_AGENT_SANDBOX": str(MODELING_SANDBOX_ROOT), **(env or {})}),
-            on_event=self._on_event,
-            on_log=self._on_log,
-        )
-        return self._register(process)
+        """Start the modeling driver: a new harness session, or the one named by ``resume_harness_id``."""
 
-    def send_message(self, session_id: str, content: str) -> None:
+        with self.modeling_start_lock:
+            if self.is_alive(session_id):
+                raise RuntimeError("This session already has a running agent process")
+            command = [MODELING_PYTHON, str(DRIVERS_DIR / "modeling_driver.py"), "--session-db", str(session_db)]
+            if resume_harness_id:
+                command += ["--resume", resume_harness_id]
+            else:
+                command += ["--workspace", workspace_relative, "--model", model, "--effort", effort]
+            command += ["--max-turns", str(max_turns)]
+            process = AgentProcess(
+                session_id,
+                command,
+                cwd=MODELING_SANDBOX_ROOT,
+                env=self._base_env({"MODELING_AGENT_SANDBOX": str(MODELING_SANDBOX_ROOT), **(env or {})}),
+                on_event=self._on_event,
+                on_log=self._on_log,
+                terminate_before_kill=True,
+            )
+            return self._register(process)
+
+    def send_message(self, session_id: str, content: str, *, event_id: int | None = None) -> None:
+        """Send a message. ``event_id`` is its stored user event, removed if the
+        driver exits before it takes the message up."""
+
         process = self.get(session_id)
-        if process is None or not process.alive:
+        if process is None:
             raise RuntimeError("The agent is not running for this session")
+        if not process.alive:
+            raise RuntimeError(process.exit_message())
         process.message_waiting = True
-        process.send({"op": "message", "content": content})
+        process.waiting_event_id = event_id
+        try:
+            process.send({"op": "message", "content": content})
+        except Exception:
+            process.message_waiting = False
+            process.waiting_event_id = None
+            raise
 
     def pause(self, session_id: str, detail: str = "") -> None:
         """Hold the agent's next model request. Does nothing without a running agent."""
