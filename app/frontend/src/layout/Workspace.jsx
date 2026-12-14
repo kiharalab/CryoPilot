@@ -9,6 +9,7 @@ import { useApp } from '../store/app'
 import { cx } from '../lib/cx'
 import { hasModKey } from '../lib/platform'
 import { SettingsDialog } from '../features/settings/SettingsDialog'
+import { startWorkbenchSync } from '../features/workbench/store'
 import { Sidebar } from './Sidebar'
 import { MainColumn } from './MainColumn'
 import { RightColumn } from './RightColumn'
@@ -91,6 +92,8 @@ function useCollapsible(panelRef, groupElementRef, open, setOpen, preferred) {
 }
 
 export function Workspace() {
+  // The workbench panels follow the open session's stored state (see features/workbench).
+  useEffect(() => startWorkbenchSync(), [])
   const loadProjects = useApp((state) => state.loadProjects)
   const toast = useApp((state) => state.toast)
   const toggleSidebar = useApp((state) => state.toggleSidebar)

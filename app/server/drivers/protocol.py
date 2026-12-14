@@ -5,6 +5,8 @@ Server -> driver (stdin, one JSON object per line):
     {"op": "shutdown"}                        exit cleanly after the current turn
     {"op": "pause", "detail": "..."}          hold the next model request (read at once, even during a turn)
     {"op": "resume"}                          let model requests go again
+    {"op": "app_reply", "id": "...", "ok": true, "result": {...} | "error": "..."}
+                                              the answer to an app_request (read at once, even during a turn)
 
 Driver -> server (stdout, one JSON object per line):
     {"event": "status", "state": "...", "detail": "..."}
@@ -18,6 +20,8 @@ Driver -> server (stdout, one JSON object per line):
     {"event": "usage", "model": "...", "input_tokens": 0, "cached_tokens": 0, "cache_write_tokens": 0,
      "cache_write_long_tokens": 0, "output_tokens": 0}          after each model response
     {"event": "turn_end", "outcome": "completed" | "interrupted" | "error"}
+    {"event": "app_request", "id": "...", "kind": "...", "payload": {...}}
+                                                                (modeling) a panel function asks the app
     {"event": "error", "message": "..."}
 
 ``parent`` is the ``call_id`` of the step a modeling event belongs to: the
@@ -36,6 +40,7 @@ import queue
 import sys
 import threading
 import time
+import uuid
 from typing import Any, Callable
 
 
@@ -88,6 +93,49 @@ class RunGate:
         self._status("running", "Agent is working")
 
 
+class AppRequests:
+    """Requests from the modeling functions to the app's panels, answered on stdin.
+
+    ``request`` emits an ``app_request`` event and waits for the ``app_reply``
+    with the same id. The app answers every request, with an error when it
+    refuses one; a reply after the timeout is dropped.
+    """
+
+    def __init__(self, emitter: "Emitter") -> None:
+        self._emitter = emitter
+        self._lock = threading.Lock()
+        self._waiting: dict[str, dict[str, Any]] = {}
+
+    def request(self, kind: str, payload: dict[str, Any], timeout: float = 30.0) -> dict[str, Any]:
+        request_id = uuid.uuid4().hex
+        slot: dict[str, Any] = {"event": threading.Event(), "reply": None}
+        with self._lock:
+            self._waiting[request_id] = slot
+        try:
+            self._emitter.emit("app_request", id=request_id, kind=kind, payload=payload)
+            if not slot["event"].wait(max(0.1, float(timeout))):
+                raise TimeoutError(f"The app did not answer within {timeout:g} s.")
+        finally:
+            with self._lock:
+                self._waiting.pop(request_id, None)
+        reply = slot["reply"] or {}
+        if not reply.get("ok"):
+            raise AppRequestError(str(reply.get("error") or "The app refused the request."))
+        result = reply.get("result")
+        return result if isinstance(result, dict) else {}
+
+    def deliver(self, reply: dict[str, Any]) -> None:
+        with self._lock:
+            slot = self._waiting.get(str(reply.get("id") or ""))
+        if slot is not None:
+            slot["reply"] = reply
+            slot["event"].set()
+
+
+class AppRequestError(RuntimeError):
+    """The app answered an app_request with an error."""
+
+
 class CommandReader:
     """Background reader that turns stdin lines into a queue of commands.
 
@@ -96,9 +144,11 @@ class CommandReader:
     the ``time.monotonic()`` when it was read.
     """
 
-    def __init__(self, gate: RunGate | None = None, *, stamp: bool = False) -> None:
+    def __init__(self, gate: RunGate | None = None, *, stamp: bool = False,
+                 replies: AppRequests | None = None) -> None:
         self._gate = gate
         self._stamp = stamp
+        self._replies = replies
         self.queue: queue.Queue[dict[str, Any] | None] = queue.Queue()
         self._thread = threading.Thread(target=self._run, name="stdin-reader", daemon=True)
         self._thread.start()
@@ -118,6 +168,8 @@ class CommandReader:
                 self._gate.pause(str(command.get("detail") or ""))
             elif self._gate is not None and command.get("op") == "resume":
                 self._gate.resume()
+            elif self._replies is not None and command.get("op") == "app_reply":
+                self._replies.deliver(command)
             else:
                 if self._stamp:
                     command["received_at"] = time.monotonic()

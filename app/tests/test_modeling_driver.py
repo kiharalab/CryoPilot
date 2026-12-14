@@ -585,3 +585,34 @@ def test_a_missing_api_key_ends_the_start_with_a_message(start, server):
     assert driver.process.wait(timeout=30) == 1
     assert not named(driver.seen, "session")
     assert server.requests == []
+
+
+@needs_modeling_python
+def test_panel_functions_ask_the_app_and_get_its_reply(start, server, sandbox):
+    """show_sequence() in agent code becomes an app_request event; the reply on stdin is its result."""
+
+    inputs = sandbox / "sandbox" / "workspaces" / "aldolase" / "inputs"
+    (inputs / "query.fasta").write_text(">query\nMKVLLEGGSAAA\n")
+    server.add(
+        F.response(F.run_code(
+            "shown = show_sequence('inputs/query.fasta')\nprint('records', shown['records'][0]['length'])\n"
+            "try:\n    show_in_viewer(model_path='inputs/missing.cif')\nexcept Exception as exc:\n    print('refused:', exc)",
+            call_id="call_panels")),
+        F.response(F.message("Shown.")),
+    )
+    driver = start()
+    driver.wait_for(lambda event: event["event"] == "status" and event["state"] == "idle")
+    driver.send(op="message", content="Show the sequence.")
+    request = driver.wait_for(lambda event: event["event"] == "app_request")
+    assert request["kind"] == "show_sequence" and request["payload"] == {"path": "inputs/query.fasta", "chains": None}
+    driver.send(op="app_reply", id=request["id"], ok=True,
+                result={"path": "inputs/query.fasta", "records": [{"name": "query", "length": 12, "chains": []}], "browser_open": True})
+    end = driver.wait_for(lambda event: event["event"] == "turn_end")
+    assert end["outcome"] == "completed"
+    output = json.loads(named(driver.seen, "tool_output", "run_code")[0]["text"])
+    assert output["ok"] is True
+    assert "records 12" in output["stdout"]
+    # A file that does not exist is refused in the agent's process; the app is never asked.
+    assert "refused:" in output["stdout"] and "missing.cif" in output["stdout"]
+    assert len(named(driver.seen, "app_request")) == 1
+    assert driver.shutdown() == 0

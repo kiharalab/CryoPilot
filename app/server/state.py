@@ -447,6 +447,12 @@ def on_driver_event(session_id: str, event: dict[str, Any]) -> None:
         return
     if name == "user_turn_accepted":
         return
+    if name == "app_request" and session["kind"] == "modeling":
+        # A panel function of the modeling agent waits for the answer; a snapshot can take seconds.
+        from . import workbench
+
+        threading.Thread(target=workbench.answer_agent_request, args=(session_id, event), daemon=True).start()
+        return
     if name == "undelivered":
         # The driver ended before it took a message up; the message did not happen.
         if store.delete_modeling_event(session_id, int(event.get("event_id") or 0)):

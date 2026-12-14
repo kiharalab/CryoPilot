@@ -17,7 +17,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
 from . import attachments, auth, files as file_roots, guides, modeling_toolchain
-from . import routes_cryosparc, routes_daq, routes_files, routes_report, routes_setup, routes_terminal
+from . import routes_cryosparc, routes_daq, routes_files, routes_report, routes_setup, routes_terminal, routes_workbench
 from .config import FRONTEND_DIST
 from .manifests import ManifestError, build_agent_config, build_manifest, compose_modeling_request, provider_for_model
 from .state import (
@@ -54,6 +54,7 @@ app.include_router(routes_setup.router)
 app.include_router(routes_cryosparc.router)
 app.include_router(routes_files.router)
 app.include_router(routes_daq.router)
+app.include_router(routes_workbench.router)
 app.include_router(routes_terminal.router)
 app.include_router(routes_report.router)
 

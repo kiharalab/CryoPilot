@@ -153,6 +153,12 @@ export const api = {
   knownJobs: (id) => request(`/api/sessions/${enc(id)}/jobs`),
   console: (id, after = 0) => request(`/api/sessions/${enc(id)}/console?after=${after}`),
   eventsUrl: (id, after = 0) => `/api/sessions/${enc(id)}/events?after=${after}`,
+  // The session's panel state (see app/server/workbench.py): {revision, tab, reveal, viewer, daq, sequence, msa}
+  workbench: (id) => request(`/api/sessions/${enc(id)}/workbench`),
+  // panels: any of {viewer, daq, sequence, msa, tab}; the server answers with the merged state
+  putWorkbench: (id, clientId, panels) => request(`/api/sessions/${enc(id)}/workbench`, { method: 'PUT', body: { client_id: clientId, panels } }),
+  // The answer to a snapshot request: {image: PNG data URL} or {error}
+  sendSnapshot: (id, requestId, body) => request(`/api/sessions/${enc(id)}/workbench/snapshots/${enc(requestId)}`, { method: 'POST', body }),
   harnessSessions: () => request('/api/harness/sessions'),
   cryosparcProjects: () => request('/api/cryosparc/projects'), // {projects:[{uid,title,created_at}]}, newest first
 
@@ -215,6 +221,10 @@ export const api = {
   // type:'dir'|'file'|null, glob, entries:[{name, path, type, size, modified}], truncated};
   // a glob also returns match_count and count_capped. Relative paths are read from $HOME.
   fsList: (path, { dirsOnly = false } = {}) => request(`/api/fs/list${qs({ path, dirs_only: dirsOnly ? 1 : 0 })}`),
+
+  // A FASTA file or an alignment, parsed: kind 'sequence' -> {records:[{name, sequence, length, chains}]},
+  // kind 'alignment' -> {rows:[{name, sequence, start, residues, identity}], columns, query, format}; both have truncated.
+  sequenceFile: (projectId, root, path, kind = '') => request(`/api/projects/${enc(projectId)}/sequences${qs({ root, path, kind: kind || undefined })}`),
 
   // ------------------------------------------------------------------ DAQ
   // {results:[{path (CSV, workspace-relative; pass unchanged below), folder, label, model_path,

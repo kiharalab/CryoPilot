@@ -267,11 +267,27 @@ def find_tables(workspace: Path) -> list[Path]:
     return found
 
 
-def describe(workspace: Path, table: Path, window: int = DEFAULT_WINDOW) -> dict[str, Any]:
-    """One entry of the results list: where the table is, what it scored, and its summary."""
+def _linked_metadata(workspace: Path, table: Path, link: dict[str, str] | None) -> dict[str, Any]:
+    """The table's metadata, with the model and map an agent named for it (workspace-relative) put first."""
+
+    metadata = read_metadata(table)
+    for key, name in (("model", "model_path"), ("map", "map_path")):
+        if link and link.get(key):
+            metadata[name] = str(confine(workspace, link[key]))
+    if link and link.get("model"):
+        metadata["model_linked"] = True
+    return metadata
+
+
+def describe(workspace: Path, table: Path, window: int = DEFAULT_WINDOW, link: dict[str, str] | None = None) -> dict[str, Any]:
+    """One entry of the results list: where the table is, what it scored, and its summary.
+
+    ``link`` names the scored model and map (``{"model": ..., "map": ...}``, relative to the
+    workspace) for a table without metadata, such as one an agent wrote itself.
+    """
 
     workspace = workspace.resolve()
-    metadata = read_metadata(table)
+    metadata = _linked_metadata(workspace, table, link)
     settings = metadata.get("settings") if isinstance(metadata.get("settings"), dict) else {}
     candidate_index = metadata.get("candidate_index")
     residues = score_residues(load_rows(table, candidate_index), window)
@@ -295,11 +311,29 @@ def describe(workspace: Path, table: Path, window: int = DEFAULT_WINDOW) -> dict
     }
 
 
-def list_results(workspace: Path, window: int = DEFAULT_WINDOW) -> list[dict[str, Any]]:
-    results = []
-    for table in find_tables(workspace):
+def list_results(
+    workspace: Path, window: int = DEFAULT_WINDOW, links: dict[str, dict[str, str]] | None = None
+) -> list[dict[str, Any]]:
+    """Every DAQ result: the tables named daq_scores.csv, and the tables in ``links`` (shown by an agent)."""
+
+    workspace = workspace.resolve()
+    links = links or {}
+    tables = find_tables(workspace)
+    found = {table.relative_to(workspace).as_posix() for table in tables}
+    for relative in links:
+        if relative in found:
+            continue
         try:
-            results.append(describe(workspace, table, window))
+            table = confine(workspace, relative)
+        except ValueError:
+            continue
+        if table.is_file() and table.suffix.lower() == ".csv":
+            tables.append(table)
+    results = []
+    for table in tables:
+        relative = table.relative_to(workspace).as_posix()
+        try:
+            results.append(describe(workspace, table, window, link=links.get(relative)))
         except (OSError, ValueError, csv.Error):  # ValueError covers DaqError and undecodable text
             continue  # a table being written right now, or not a DAQ table after all
     results.sort(key=lambda result: result["modified"], reverse=True)
@@ -317,9 +351,9 @@ def table_path(workspace: Path, relative: str) -> Path:
     return table
 
 
-def scores(workspace: Path, relative: str, window: int = DEFAULT_WINDOW) -> dict[str, Any]:
+def scores(workspace: Path, relative: str, window: int = DEFAULT_WINDOW, link: dict[str, str] | None = None) -> dict[str, Any]:
     table = table_path(workspace, relative)
-    metadata = read_metadata(table)
+    metadata = _linked_metadata(workspace.resolve(), table, link)
     residues = score_residues(load_rows(table, metadata.get("candidate_index")), window)
     chains = list(dict.fromkeys(residue["chain"] for residue in residues))
     return {
@@ -348,7 +382,8 @@ def scored_model_path(
     """
 
     workspace = workspace.resolve()
-    for name in SCORED_MODEL_NAMES:
+    # A model an agent named for the table wins over the files next to it.
+    for name in () if metadata.get("model_linked") else SCORED_MODEL_NAMES:
         try:
             candidate = confine(workspace, table.with_name(name).relative_to(workspace).as_posix())
         except ValueError:
@@ -458,13 +493,14 @@ def scored_structure(
     relative: str,
     metric: str = "aa_mean",
     window: int = DEFAULT_WINDOW,
+    link: dict[str, str] | None = None,
 ) -> tuple[str, str]:
     """The scored model as mmCIF or PDB text with ``metric`` in the B-factor column, and a file name."""
 
     if metric not in STRUCTURE_METRICS:
         raise DaqError(f"Unknown DAQ metric: {metric}")
     table = table_path(workspace, relative)
-    metadata = read_metadata(table)
+    metadata = _linked_metadata(workspace.resolve(), table, link)
     residues = score_residues(load_rows(table, metadata.get("candidate_index")), window)
     model = scored_model_path(workspace, table, metadata)
     values = {(residue["chain"], residue["resnum"], residue["icode"]): residue[metric] for residue in residues}

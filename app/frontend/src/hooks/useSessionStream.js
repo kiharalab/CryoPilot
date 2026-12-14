@@ -6,6 +6,7 @@ import { api } from '../lib/api'
 import { isActiveState } from '../lib/format'
 import { useApp } from '../store/app'
 import { mergeById, removeById } from './eventList'
+import { answerSnapshot, receiveState, refreshState } from '../features/workbench/store'
 
 /** The trace endpoint returns at most this many reconstruction items per call. */
 const TRACE_PAGE = 5000
@@ -174,6 +175,12 @@ export function useSessionStream(session) {
         case 'error':
           setAgentError(event.message || 'The agent reported an error.')
           break
+        case 'workbench':
+          receiveState(sessionId, event.state, event.origin)
+          break
+        case 'snapshot_request':
+          answerSnapshot(sessionId, event.id)
+          break
         default:
           break
       }
@@ -189,6 +196,7 @@ export function useSessionStream(session) {
         failures = 0
         setConnected(true)
         refreshTail()
+        refreshState(sessionId)
       }
       source.onerror = () => {
         source?.close()

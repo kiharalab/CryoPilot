@@ -45,6 +45,14 @@ const READ_ONLY_TOOLS = new Set([
   'find_regions',
   'check_cryozeta_job',
   'wait_for_cryozeta',
+  // The panel functions show their files themselves.
+  'show_in_viewer',
+  'show_daq',
+  'show_sequence',
+  'show_alignment',
+  'panel_state',
+  'daq_panel_scores',
+  'viewer_snapshot',
   // Code, shell, and sub-agent steps: the function steps inside them offer their own files.
   'run_code',
   'sh',

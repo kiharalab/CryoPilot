@@ -87,6 +87,14 @@ class EnvHooks:
     def set_state(self, key: str, value) -> None:
         self.state[key] = value
 
+    def app_request(self, kind: str, payload: dict, timeout: float = 30.0) -> dict:
+        """Ask the CryoPilot app about its panels; there is no app outside one."""
+        raise ToolError(APP_MISSING)
+
+
+APP_MISSING = ("The app panels are not connected: this function works only in a modeling session "
+               "of the CryoPilot app.")
+
 
 @dataclass(frozen=True)
 class Context:

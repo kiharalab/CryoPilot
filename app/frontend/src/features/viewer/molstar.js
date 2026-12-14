@@ -432,6 +432,28 @@ function zoneTransformer(lib) {
  *            daqDomain, bDomain, chains:[{id, visible}], parts:{ligands, waters}, partGroups (the parts it has)}
  * The snapshot also carries the scene's slab: the percentage of the scene's depth that is drawn.
  */
+/** What a layer was loaded from, kept so the panel state can name it and another browser can load it. */
+function layerSource(request) {
+  const source = { url: String(request.url || '') }
+  if (request.format) source.format = request.format
+  if (request.color === 'daq') source.requestColor = 'daq'
+  return source
+}
+
+/** One-letter codes of the standard residues; anything else reads as X. */
+const ONE_LETTER = {
+  ALA: 'A', ARG: 'R', ASN: 'N', ASP: 'D', CYS: 'C', GLN: 'Q', GLU: 'E', GLY: 'G', HIS: 'H', ILE: 'I',
+  LEU: 'L', LYS: 'K', MET: 'M', PHE: 'F', PRO: 'P', SER: 'S', THR: 'T', TRP: 'W', TYR: 'Y', VAL: 'V',
+  MSE: 'M', SEC: 'U', PYL: 'O',
+}
+
+export function oneLetter(name) {
+  return ONE_LETTER[String(name || '').toUpperCase()] || 'X'
+}
+
+/** At most this many picked residues are reported. */
+const PICK_LIMIT = 200
+
 export function createController(plugin, lib, { onError } = {}) {
   const { StateTransforms, PluginConfig } = lib.plugin
   const { Volume } = lib.volume
@@ -442,8 +464,9 @@ export function createController(plugin, lib, { onError } = {}) {
   const layers = new Map()
   const listeners = new Set()
   const subscriptions = []
-  let snapshot = { layers: [], activity: null, controls: false, slab: 100 }
+  let snapshot = { layers: [], activity: null, controls: false, slab: 100, picked: { focus: null, selection: { count: 0, residues: [] } } }
   let activity = null
+  let picked = snapshot.picked
   let queue = Promise.resolve()
   let disposed = false
   let zoneSerial = 0
@@ -471,6 +494,7 @@ export function createController(plugin, lib, { onError } = {}) {
       activity,
       controls: Boolean(plugin.layout?.state?.showControls),
       slab: currentSlab(),
+      picked,
     }
     listeners.forEach((listener) => listener())
   }
@@ -644,6 +668,7 @@ export function createController(plugin, lib, { onError } = {}) {
       key,
       kind: 'volume',
       label,
+      ...layerSource(request),
       status: 'loading',
       visible: true,
       color: parseColor(request.color) ?? previous?.color ?? nextMapColor(),
@@ -920,6 +945,7 @@ export function createController(plugin, lib, { onError } = {}) {
       key,
       kind: 'structure',
       label,
+      ...layerSource(request),
       status: 'loading',
       visible: true,
       daq,
@@ -1125,17 +1151,23 @@ export function createController(plugin, lib, { onError } = {}) {
   }
 
   // ---------------------------------------------------------------- focus
-  async function focus({ key, chain, resnum, icode }) {
+  /**
+   * Centres a residue ({resnum}), a range ({start, end}), or a whole chain (neither).
+   */
+  async function focus({ key, chain, resnum, icode, start, end }) {
     const layer =
       (key && layers.get(key)) || [...layers.values()].reverse().find((entry) => entry.kind === 'structure' && entry.status === 'ready')
     if (!layer || layer.kind !== 'structure' || layer.status !== 'ready') throw new Error('Open a model before focusing a residue.')
     const structure = cell(layer.refs.structure)?.obj?.data
     if (!structure) throw new Error(`${layer.label} is not loaded.`)
-    const number = Number(resnum)
+    const first = Number.isFinite(Number(resnum)) && resnum !== null && resnum !== undefined ? Number(resnum) : start
+    const number = first === null || first === undefined ? null : Number(first)
+    const last = end === null || end === undefined ? number : Number(end)
     const insertion = icode && String(icode).trim() ? { pdbx_PDB_ins_code: String(icode).trim() } : {}
+    const where = number === null ? {} : last !== number ? { beg_auth_seq_id: number, end_auth_seq_id: last } : { auth_seq_id: number, ...insertion }
     const candidates = [
-      { auth_asym_id: String(chain), auth_seq_id: number, ...insertion },
-      { label_asym_id: String(chain), auth_seq_id: number, ...insertion },
+      { auth_asym_id: String(chain), ...where },
+      { label_asym_id: String(chain), ...where },
     ]
     let loci = null
     for (const schema of candidates) {
@@ -1145,7 +1177,10 @@ export function createController(plugin, lib, { onError } = {}) {
         break
       }
     }
-    if (!loci) throw new Error(`Residue ${chain} ${resnum} is not in ${layer.label}.`)
+    if (!loci) {
+      const what = number === null ? `Chain ${chain}` : last !== number ? `Residues ${chain} ${number}-${last}` : `Residue ${chain} ${number}`
+      throw new Error(`${what} ${number === null || last === number ? 'is' : 'are'} not in ${layer.label}.`)
+    }
     // A residue in a hidden chain brings its chain back.
     const hiddenChain = layer.chains.find((entry) => entry.id === String(chain) && !entry.visible)
     if (hiddenChain) await showChains(layer.key, [...(shownChains(layer) || []), hiddenChain.id])
@@ -1203,6 +1238,8 @@ export function createController(plugin, lib, { onError } = {}) {
    *     format defaults to the file name, then the text (mmCIF starts with data_); style defaults to the replaced layer's.
    *   {kind:'focus', key?, chain, resnum, icode?}   key defaults to the newest model
    *   {kind:'style', key, style}   style is a key of MODEL_STYLES
+   *   {kind:'visible', key, visible} | {kind:'color', key, mode}
+   *   {kind:'focus', key?, chain, start?, end?}   a range, or the whole chain without start
    *   {kind:'remove', key} | {kind:'clear'}
    * A request whose key is already shown replaces that layer once the new one loads; a replaced layer
    * keeps its settings (a map its colour, absolute level, style, and zone; a model its style, colouring, and chains).
@@ -1218,6 +1255,10 @@ export function createController(plugin, lib, { onError } = {}) {
           return focus(request)
         case 'style':
           return setStructureStyle(request.key, request.style)
+        case 'visible':
+          return setVisible(request.key, request.visible !== false)
+        case 'color':
+          return setStructureColor(request.key, request.mode)
         case 'remove':
           return remove(request.key)
         case 'clear':
@@ -1260,6 +1301,89 @@ export function createController(plugin, lib, { onError } = {}) {
     const helper = plugin.helpers?.viewportScreenshot
     if (!helper) throw new Error('The viewer is not ready.')
     await helper.download(`${name.replace(/[^\w.-]+/g, '_')}.png`)
+  }
+
+  /** The view as a PNG data URL, drawn at the canvas size. */
+  async function capture() {
+    const helper = plugin.helpers?.viewportScreenshot
+    if (!helper) throw new Error('The viewer is not ready.')
+    return helper.getImageDataUri()
+  }
+
+  /** The polymer residues of a model, per chain in file order: [{chain, residues: [{resnum, icode, code}]}]. */
+  function chainSequences(key) {
+    const layer = layers.get(key)
+    const structure = layer?.status === 'ready' ? cell(layer.refs.structure)?.obj?.data : null
+    if (!structure) return []
+    const chains = new Map()
+    const location = StructureElement.Location.create(structure)
+    for (const unit of structure.units) {
+      if (!unit.model.atomicHierarchy) continue
+      location.unit = unit
+      const seen = new Set()
+      const { elements } = unit
+      for (let index = 0; index < elements.length; index++) {
+        location.element = elements[index]
+        if (StructureProperties.entity.type(location) !== 'polymer') break
+        const chain = StructureProperties.chain.auth_asym_id(location)
+        const resnum = StructureProperties.residue.auth_seq_id(location)
+        const icode = StructureProperties.residue.pdbx_PDB_ins_code(location) || ''
+        const id = `${resnum}${icode}`
+        if (seen.has(id)) continue
+        seen.add(id)
+        if (!chains.has(chain)) chains.set(chain, [])
+        chains.get(chain).push({ resnum, icode, code: oneLetter(StructureProperties.atom.label_comp_id(location)) })
+      }
+    }
+    return [...chains].map(([chain, residues]) => ({ chain, residues }))
+  }
+
+  /** The model layer a structure in a loci belongs to. */
+  function layerOfStructure(structure) {
+    const root = structure?.root
+    for (const layer of layers.values()) {
+      if (layer.kind !== 'structure' || layer.status !== 'ready') continue
+      if (cell(layer.refs.structure)?.obj?.data?.root === root) return layer
+    }
+    return null
+  }
+
+  function lociResidues(loci, limit) {
+    const residues = []
+    const seen = new Set()
+    let count = 0
+    if (!loci || !StructureElement.Loci.is(loci) || StructureElement.Loci.isEmpty(loci)) return { count, residues }
+    const layer = layerOfStructure(loci.structure)
+    StructureElement.Loci.forEachLocation(loci, (location) => {
+      const chain = StructureProperties.chain.auth_asym_id(location)
+      const resnum = StructureProperties.residue.auth_seq_id(location)
+      const icode = StructureProperties.residue.pdbx_PDB_ins_code(location) || ''
+      const id = `${chain}:${resnum}${icode}`
+      if (seen.has(id)) return
+      seen.add(id)
+      count += 1
+      if (residues.length < limit) {
+        residues.push({ key: layer?.key || '', chain, resnum, icode, resname: StructureProperties.atom.label_comp_id(location) })
+      }
+    })
+    return { count, residues }
+  }
+
+  function readPicked() {
+    const current = plugin.managers.structure.focus.current
+    const focused = current?.loci ? lociResidues(current.loci, 1).residues[0] || null : null
+    const residues = []
+    let count = 0
+    for (const entry of plugin.managers.structure.selection.entries.values()) {
+      const found = lociResidues(entry.selection, PICK_LIMIT - residues.length)
+      count += found.count
+      residues.push(...found.residues)
+    }
+    const next = { focus: focused, selection: { count, residues } }
+    if (JSON.stringify(next) !== JSON.stringify(picked)) {
+      picked = next
+      emit()
+    }
   }
 
   function setBackground(color) {
@@ -1351,6 +1475,16 @@ export function createController(plugin, lib, { onError } = {}) {
     if (source) subscriptions.push(source.subscribe(slabMoved))
   }
   if (plugin.layout?.events?.updated) syncViewportFlags()
+  // What the user clicks (focus) and selects, for the panel state the agent reads.
+  const pickedChanged = () => {
+    try {
+      readPicked()
+    } catch (err) {
+      console.error('Mol* could not read the picked residues', err)
+    }
+  }
+  if (plugin.managers.structure?.focus?.behaviors?.current) subscriptions.push(plugin.managers.structure.focus.behaviors.current.subscribe(pickedChanged))
+  if (plugin.managers.structure?.selection?.events?.changed) subscriptions.push(plugin.managers.structure.selection.events.changed.subscribe(pickedChanged))
   plugin.managers.dragAndDrop?.addHandler(DROP_HANDLER, openDropped)
   emit()
 
@@ -1371,6 +1505,8 @@ export function createController(plugin, lib, { onError } = {}) {
     clear: () => run({ kind: 'clear' }),
     resetCamera,
     screenshot,
+    capture,
+    chainSequences,
     setBackground,
     setSlab,
     setControls,

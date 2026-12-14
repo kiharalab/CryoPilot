@@ -41,6 +41,7 @@ import {
 } from '../../components/ui'
 import { useTerminals } from '../terminal/terminals'
 import { useProjectRoots, useRootsStore } from './roots'
+import { openProjectFile } from './openProjectFile'
 import { absolutePath, downloadUrl, fileIcon, isModelingInput, isViewable, parentPath, viewerRequestForFile } from './fileTypes'
 
 const PAGE = 300
@@ -225,8 +226,7 @@ function Explorer({ projectId, shown }) {
 
   const activate = (root, entry) => {
     if (entry.type === 'dir') toggle(root.key, entry.path)
-    else if (isViewable(entry.name)) view(root, entry)
-    else preview(root, entry)
+    else openProjectFile(projectId, { root: root.key, path: entry.path, name: entry.name })
   }
 
   const copyPath = async (root, path) => {

@@ -38,10 +38,10 @@ import {
   parseEntryId,
   readCssVariable,
 } from './molstar'
-import { publishLayers } from './scene'
+import { publishController, publishLayers, publishPicked } from './scene'
 import './viewer.css'
 
-const EMPTY_SNAPSHOT = { layers: [], activity: null, controls: false, slab: 100 }
+const EMPTY_SNAPSHOT = { layers: [], activity: null, controls: false, slab: 100, picked: { focus: null, selection: { count: 0, residues: [] } } }
 const subscribeNothing = () => () => {}
 const emptySnapshot = () => EMPTY_SNAPSHOT
 
@@ -74,7 +74,7 @@ export function ViewerPanel({ active }) {
   const setWorkbenchTab = useApp((state) => state.setWorkbenchTab)
 
   const snapshot = useSyncExternalStore(controller ? controller.subscribe : subscribeNothing, controller ? controller.getSnapshot : emptySnapshot)
-  const { layers, activity, controls, slab } = snapshot
+  const { layers, activity, controls, slab, picked } = snapshot
 
   useEffect(() => {
     unmountedRef.current = false
@@ -89,6 +89,7 @@ export function ViewerPanel({ active }) {
       }
       viewerRef.current = null
       publishLayers([])
+      publishController(null)
     }
   }, [])
 
@@ -125,6 +126,7 @@ export function ViewerPanel({ active }) {
         })
         controllerRef.current = created
         setController(created)
+        publishController(created)
         setPhase('ready')
       })
       .catch((err) => {
@@ -149,6 +151,10 @@ export function ViewerPanel({ active }) {
   useEffect(() => {
     publishLayers(layers)
   }, [layers])
+
+  useEffect(() => {
+    if (picked) publishPicked(picked)
+  }, [picked])
 
   const daqModelReady = layers.some((layer) => layer.key === DAQ_MODEL_KEY && layer.status === 'ready')
   const run = (promise) => Promise.resolve(promise).catch((err) => toast(errorToast(err)))

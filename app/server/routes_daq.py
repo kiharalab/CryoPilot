@@ -9,11 +9,15 @@ from typing import Any
 from fastapi import APIRouter
 from fastapi.responses import PlainTextResponse
 
-from . import daq
+from . import daq, workbench
 from . import files as file_roots
 from .state import api_error, require_project
 
 router = APIRouter()
+
+
+def _links(project_id: str) -> dict[str, dict[str, str]]:
+    return workbench.daq_links(project_id)
 
 
 def _workspace(project_id: str) -> Path:
@@ -31,7 +35,8 @@ def _check_window(window: int) -> int:
 
 @router.get("/api/projects/{project_id}/daq")
 def daq_results(project_id: str) -> dict[str, Any]:
-    return {"results": daq.list_results(_workspace(project_id))}
+    workspace = _workspace(project_id)
+    return {"results": daq.list_results(workspace, links=_links(project_id))}
 
 
 @router.get("/api/projects/{project_id}/daq/scores")
@@ -39,7 +44,7 @@ def daq_scores(project_id: str, path: str, window: int = daq.DEFAULT_WINDOW) -> 
     workspace = _workspace(project_id)
     window = _check_window(window)
     try:
-        return daq.scores(workspace, path, window)
+        return daq.scores(workspace, path, window, link=_links(project_id).get(path))
     except FileNotFoundError as exc:
         raise api_error(404, str(exc))
     except (ValueError, csv.Error) as exc:  # DaqError, a path outside the workspace, or a malformed table
@@ -51,7 +56,7 @@ def daq_structure(project_id: str, path: str, metric: str = "aa_mean", window: i
     workspace = _workspace(project_id)
     window = _check_window(window)
     try:
-        text, filename = daq.scored_structure(workspace, path, metric, window)
+        text, filename = daq.scored_structure(workspace, path, metric, window, link=_links(project_id).get(path))
     except FileNotFoundError as exc:
         raise api_error(404, str(exc))
     except (ValueError, csv.Error) as exc:

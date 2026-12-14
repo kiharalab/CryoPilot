@@ -38,6 +38,15 @@ import map_views
 import process_group
 import refinement
 import vesper_align
+from app_panels import (  # noqa: F401  (agent functions, listed in FUNCTION_GROUPS)
+    daq_panel_scores,
+    panel_state,
+    show_alignment,
+    show_daq,
+    show_in_viewer,
+    show_sequence,
+    viewer_snapshot,
+)
 from cryozeta_client import CryoZetaClient, CryoZetaError
 from cryozeta_local import LocalCryoZetaClient, is_local_job
 from cryozeta_remote import RemoteCryoZetaClient, is_remote_job
@@ -71,6 +80,8 @@ FUNCTION_GROUPS = (
     ("Scoring", ("run_daq", "run_qscore", "residue_support", "validate_model_phenix", "compare_daq_stages")),
     ("Changing a model", ("find_regions", "trim_regions", "edit_model", "refine_phenix", "refine_rosetta")),
     ("Looking", ("render_map_model", "render_pdb")),
+    ("The app's panels", ("show_in_viewer", "show_daq", "show_sequence", "show_alignment", "panel_state",
+                          "daq_panel_scores", "viewer_snapshot")),
 )
 
 _DEFAULT_HOOKS = EnvHooks()

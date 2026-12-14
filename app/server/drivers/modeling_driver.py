@@ -63,9 +63,10 @@ if "__compiled__" not in globals():
     sys.path.insert(0, str(REPO_ROOT / "reconstruction_agent"))
     sys.path.insert(0, str(MODELING_ROOT))
 
-from protocol import CommandReader, Emitter, RunGate, redirect_stdout_to_stderr  # noqa: E402
+from protocol import AppRequestError, AppRequests, CommandReader, Emitter, RunGate, redirect_stdout_to_stderr  # noqa: E402
 
 emitter = Emitter()
+app_requests = AppRequests(emitter)
 redirect_stdout_to_stderr()
 
 import llm_client  # noqa: E402
@@ -202,7 +203,19 @@ def build_harness(client, model, store, session_id, root, workspace, secrets, ga
         emit=forward,
         before_model_request=gate.hold,
         secrets=secrets,
+        app_requests=ask_app,
     )
+
+
+def ask_app(kind: str, payload: dict, timeout: float) -> dict:
+    """A panel function's request to the app; a refusal or no answer becomes a ToolError."""
+
+    import modeling_env
+
+    try:
+        return app_requests.request(kind, payload, timeout)
+    except (AppRequestError, TimeoutError) as exc:
+        raise modeling_env.ToolError(str(exc)) from None
 
 
 _forwarded_calls: set[str] = set()
@@ -314,7 +327,7 @@ def main(argv=None) -> int:
         fail("Either --workspace (a new session) or --resume is required.")
         return 2
     gate = RunGate(status)
-    reader = CommandReader(gate, stamp=True)
+    reader = CommandReader(gate, stamp=True, replies=app_requests)
     store = None
     harness = None
     try:

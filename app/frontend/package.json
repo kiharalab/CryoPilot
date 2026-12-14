@@ -1,7 +1,7 @@
 {
   "name": "cryopilot-app",
   "private": true,
-  "version": "0.6.1",
+  "version": "0.6.2",
   "type": "module",
   "scripts": {
     "prebuild": "node scripts/copy-molstar.mjs",
@@ -9,7 +9,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test \"src/features/workflow/*.test.js\" \"src/features/viewer/*.test.js\" \"src/features/chat/*.test.js\" \"src/features/settings/*.test.js\" \"src/hooks/*.test.js\""
+    "test": "node --test \"src/features/workflow/*.test.js\" \"src/features/viewer/*.test.js\" \"src/features/chat/*.test.js\" \"src/features/settings/*.test.js\" \"src/hooks/*.test.js\" \"src/features/workbench/*.test.js\" \"src/features/sequences/*.test.js\" \"src/features/files/*.test.js\""
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",

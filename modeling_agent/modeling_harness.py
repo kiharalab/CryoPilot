@@ -1108,6 +1108,9 @@ class EnvironmentHooks:
     def set_state(self, key, value):
         self._harness._set_state(key, value)
 
+    def app_request(self, kind, payload, timeout=30.0):
+        return self._harness._app_request(kind, payload, timeout)
+
 
 # ------------------------------------------------------------------ harness
 class ModelingHarness:
@@ -1117,7 +1120,8 @@ class ModelingHarness:
                  workspace: Path, emit=None, before_model_request=None, secrets=None,
                  limits: Limits | None = None, environment_factory=None,
                  instructions: str | None = None, child_overlay: str | None = None,
-                 context_window: int | None = None, max_images_per_call: int = MAX_IMAGES_PER_CALL):
+                 context_window: int | None = None, max_images_per_call: int = MAX_IMAGES_PER_CALL,
+                 app_requests=None):
         self.client = client
         self.model = model
         self.store = store
@@ -1126,6 +1130,8 @@ class ModelingHarness:
         self.workspace = Path(workspace).resolve()
         self.emit_callback = emit
         self.before_model_request = before_model_request
+        # (kind, payload, timeout) -> the app's reply; None outside the app.
+        self.app_requests = app_requests
         self.secrets = dict(secrets or {})
         self.sensitive_values: list[str] = []
         self.guessed_sensitive_values: list[str] = []
@@ -1457,6 +1463,13 @@ class ModelingHarness:
             text = self._redact_text(text)
         self._emit_tool_output(name, step_id, truncate_middle(text, STEP_TEXT_MAX_CHARS), urls, ok, parent)
         self._check_stop()
+
+    def _app_request(self, kind, payload, timeout):
+        import modeling_env
+
+        if self.app_requests is None:
+            raise modeling_env.ToolError(modeling_env.APP_MISSING)
+        return self.app_requests(str(kind), self._redact(dict(payload or {})), float(timeout))
 
     def _get_state(self, key, default=None):
         return copy.deepcopy(self.env_state.get(str(key), default))

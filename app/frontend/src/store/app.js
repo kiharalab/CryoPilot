@@ -63,7 +63,7 @@ export const useApp = create((set, get) => ({
   sidebarOpen: true,
   workbenchOpen: true,
   bottomOpen: false,
-  /** 'viewer' | 'maps' | 'workflow' | 'daq' | 'files' | 'file:<root>:<path>' */
+  /** 'viewer' | 'maps' | 'workflow' | 'daq' | 'sequence' | 'msa' | 'files' | 'file:<root>:<path>' */
   workbenchTab: 'viewer',
   /** File preview tabs in the workbench: [{root, path, name}] */
   openFiles: [],
@@ -322,13 +322,17 @@ export const useApp = create((set, get) => ({
   },
 
   // ---------------------------------------------------------------- viewer
-  /** Show something in Mol* and bring the viewer tab forward. */
-  showInViewer(request) {
+  /**
+   * Show something in Mol* and bring the viewer tab forward. With reveal: false the
+   * request waits for the viewer without changing the tab (the panel state sync uses this).
+   */
+  showInViewer(request, { reveal = true } = {}) {
     viewerRequestId += 1
+    const quiet = !reveal || ['focus', 'remove', 'visible', 'color'].includes(request.kind)
     set((state) => ({
       viewerRequests: [...state.viewerRequests, { ...request, id: viewerRequestId }],
-      workbenchTab: request.kind === 'focus' || request.kind === 'remove' ? state.workbenchTab : 'viewer',
-      workbenchOpen: true,
+      workbenchTab: quiet ? state.workbenchTab : 'viewer',
+      workbenchOpen: reveal ? true : state.workbenchOpen,
     }))
   },
   takeViewerRequests() {

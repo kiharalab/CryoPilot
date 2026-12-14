@@ -64,6 +64,11 @@ const TARGETS = {
   sh: (a) => firstLine(a.command),
   view: (a) => base(a.path),
   rlm: (a) => firstLine(typeof a.task === 'string' ? a.task : '', 120),
+  show_in_viewer: (a) => [base(a.model_path), base(a.map_path)].filter(Boolean).join(' and '),
+  show_daq: (a) => base(a.scores_path || a.model_path),
+  show_sequence: (a) => base(a.path),
+  show_alignment: (a) => base(a.path),
+  daq_panel_scores: (a) => [a.chain, a.residues].filter(Boolean).join(' '),
 }
 
 /** The target text of a modeling step card, or '' when it names none. */

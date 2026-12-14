@@ -227,7 +227,7 @@ The window has three columns, and you can drag each divider:
 
 - On the left, your projects and their sessions.
 - In the middle, the conversation with an agent. You start a run, follow it, and steer it from the message box, and you can stop it at any time.
-- On the right, a workbench. It has a Mol* viewer, the maps from the CryoSPARC jobs of a reconstruction session, the residue-wise DAQ profile of a model, and the project files. A terminal on the CryoSPARC computer sits underneath.
+- On the right, a workbench. It has a Mol* viewer, the maps from the CryoSPARC jobs of a reconstruction session, the residue-wise DAQ profile of a model, a sequence view and an alignment (MSA) view that are linked to the model in the viewer, and the project files. A terminal on the CryoSPARC computer sits underneath. The modeling agent can show files in these panels and read what they show, and a file link in the chat opens the file in its panel.
 
 A reconstruction session starts from the dataset paths, the acquisition parameters, and your goal. A modeling session starts from a request in your own words. You can attach maps that your reconstruction sessions produced, or files from your computer. In **Settings** you can switch between the two processing guides (the general guide and the CryoSPARC v5 guide), change the default models, and sign in to each service again.
 

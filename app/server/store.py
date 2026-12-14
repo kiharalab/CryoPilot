@@ -111,6 +111,12 @@ class AppStore:
                     key TEXT PRIMARY KEY,
                     value_json TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS workbench_state (
+                    session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+                    revision INTEGER NOT NULL DEFAULT 0,
+                    state_json TEXT NOT NULL DEFAULT '{}',
+                    updated_at TEXT NOT NULL
+                );
                 """
             )
 
@@ -340,6 +346,50 @@ class AppStore:
                 f"UPDATE sessions SET status = 'stopped' WHERE status IN ({marks})", states
             )
             return cursor.rowcount
+
+    # -------------------------------------------------------------- workbench
+    def get_workbench(self, session_id: str) -> tuple[int, dict[str, Any]]:
+        """The stored panel state of a session and its revision; (0, {}) before the first save."""
+
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT revision, state_json FROM workbench_state WHERE session_id = ?", (session_id,)
+            ).fetchone()
+        if row is None:
+            return 0, {}
+        return int(row["revision"]), json.loads(row["state_json"] or "{}")
+
+    def update_workbench(self, session_id: str, change) -> tuple[int, dict[str, Any], bool]:
+        """Apply ``change(state) -> new state`` atomically. The revision goes up only when the state changed."""
+
+        with self._lock:
+            revision, state = self.get_workbench(session_id)
+            updated = change(json.loads(json.dumps(state)))
+            if updated == state:
+                return revision, state, False
+            revision += 1
+            self._connection.execute(
+                """
+                INSERT INTO workbench_state (session_id, revision, state_json, updated_at) VALUES (?, ?, ?, ?)
+                ON CONFLICT(session_id) DO UPDATE SET revision = excluded.revision,
+                    state_json = excluded.state_json, updated_at = excluded.updated_at
+                """,
+                (session_id, revision, json.dumps(updated, ensure_ascii=False), utcnow()),
+            )
+            return revision, updated, True
+
+    def project_workbenches(self, project_id: str) -> list[dict[str, Any]]:
+        """The stored panel states of a project's sessions."""
+
+        with self._lock:
+            rows = self._connection.execute(
+                """
+                SELECT w.state_json FROM workbench_state w JOIN sessions s ON s.id = w.session_id
+                WHERE s.project_id = ?
+                """,
+                (project_id,),
+            ).fetchall()
+        return [json.loads(row["state_json"] or "{}") for row in rows]
 
     # ------------------------------------------------------------------ usage
     def add_usage(self, session_id: str, model: str, record: dict[str, Any], cost_usd: float | None) -> None:

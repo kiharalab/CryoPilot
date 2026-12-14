@@ -36,6 +36,10 @@ class EventBus:
         for q in subscribers:
             q.put(event)
 
+    def has_subscribers(self, key: str) -> bool:
+        with self._lock:
+            return bool(self._subscribers.get(key))
+
     def last_status(self, key: str) -> dict[str, Any] | None:
         with self._lock:
             return self._last_status.get(key)

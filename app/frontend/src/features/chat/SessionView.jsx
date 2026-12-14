@@ -6,6 +6,9 @@ import { api } from '../../lib/api'
 import { isActiveState, toDate } from '../../lib/format'
 import { useApp, useCurrentSession } from '../../store/app'
 import { Button, EmptyState, Skeleton } from '../../components/ui'
+import { MarkdownLinkContext } from '../../components/Markdown'
+import { isFileLink, openFileLink } from '../files/openProjectFile'
+import { fileDestination } from '../files/links'
 import { useSessionStream } from '../../hooks/useSessionStream'
 import { CallsContext, ChatContext } from './context'
 import { ChatComposer, SETUP_ACTIONS } from './ChatComposer'
@@ -16,6 +19,14 @@ import { PausedCard } from './SpendingControl'
 import { Transcript } from './Transcript'
 import { SetupNotice } from '../new/SetupNotice'
 import { buildModelingBlocks, buildReconstructionBlocks, pendingStep, splitInputs, stabilize } from './transcriptModel'
+
+const LINK_TITLES = {
+  viewer: 'Open in the Viewer tab',
+  sequence: 'Open in the Sequence tab',
+  msa: 'Open in the MSA tab',
+  'daq-or-preview': 'Open in the DAQ tab or as a table',
+  preview: 'Open in a preview tab',
+}
 
 const COLUMN = 'mx-auto w-full max-w-[792px] px-4 sm:px-6'
 /** The server's own words for a session it only shows (one made before CryoPilot 0.6.0). */
@@ -189,6 +200,15 @@ function Conversation({ session }) {
   const chat = useMemo(
     () => ({ sessionId: session.id, projectId: session.project_id, kind, workspace, active, turnStart: toDate(built.lastUserAt)?.getTime() || 0 }),
     [session.id, session.project_id, kind, workspace, active, built.lastUserAt],
+  )
+  // Links to files in the agents' answers open in the app: models and maps in the viewer, and so on.
+  const links = useMemo(
+    () => ({
+      claims: isFileLink,
+      describe: (href) => LINK_TITLES[fileDestination(String(href).replace(/[?#].*$/, ''))],
+      open: (href) => openFileLink(href, { projectId: session.project_id, workspace: kind === 'modeling' ? workspace : null }),
+    }),
+    [session.project_id, kind, workspace],
   )
 
   // The optimistic copy of a sent message leaves once the transcript has it,
@@ -372,6 +392,7 @@ function Conversation({ session }) {
 
   return (
     <ChatContext.Provider value={chat}>
+      <MarkdownLinkContext.Provider value={links}>
       <CallsContext.Provider value={stream.recursiveCalls}>
         <div className="flex h-full flex-col">
           {body}
@@ -397,6 +418,7 @@ function Conversation({ session }) {
           </div>
         </div>
       </CallsContext.Provider>
+      </MarkdownLinkContext.Provider>
     </ChatContext.Provider>
   )
 }

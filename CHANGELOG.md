@@ -3,6 +3,12 @@
 What changed in each CryoPilot release. The website and the app show these notes
 as plain text, so write them for the people who use CryoPilot, without Markdown.
 
+## 0.6.2 - 2026-12-14
+
+- New: the modeling agent can use the workbench panels. It can show a model and a map in the viewer, colour a model by its DAQ scores in the DAQ tab, open a sequence or an alignment, and focus a residue. It can also read what the panels show, including the residue that you clicked, and save a picture of the viewer to look at. The tabs follow the agent while it works, and each session keeps its panels when you open it again.
+- New: Sequence and MSA tabs in the workbench. The Sequence tab shows FASTA sequences, matches each sequence to a chain of the model in the viewer, and can colour residues by DAQ score. The MSA tab shows A3M, Stockholm, Clustal, and aligned FASTA files, with conservation above the columns and colours by residue type or by identity to the query. Click a residue in either tab to focus it in the viewer. A residue that you focus in the viewer is marked in both tabs.
+- New: click a file link in the chat to open the file in the correct tab. Maps and models open in the viewer, DAQ score tables in the DAQ tab, sequences in the Sequence tab, and alignments in the MSA tab. Other files open in a preview tab. A click on a file in the Files tab does the same.
+
 ## 0.6.1 - 2026-12-14
 
 - New: Settings > My models. Search the list of every model that CryoPilot supports, select the models you want, and click "Add to my models". The model menu for a new reconstruction or modeling session shows only the models in this list. Each provider shows whether its API key is set. Your list starts with the models that the menu showed before, so nothing changes until you edit it. A session that uses a model that is not in your list continues to run.

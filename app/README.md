@@ -9,8 +9,9 @@ A local web interface for the two agents in this repository:
 Each project holds any number of sessions of both kinds. A session is a conversation with an agent:
 you start it, follow its reasoning, steps, and results as they come in, and steer or stop it
 from the message box. A workbench next to the conversation has a Mol* viewer, the maps from the
-CryoSPARC jobs of a reconstruction session, the DAQ profile of a model, and the project files, over a
-terminal on the server computer.
+CryoSPARC jobs of a reconstruction session, the DAQ profile of a model, sequence and alignment views,
+and the project files, over a terminal on the server computer. The modeling agent can show files in
+these panels and read what they show.
 
 ## Start it
 
@@ -282,6 +283,8 @@ Server (`app/server/`):
 | `attachments.py` | Copies attached maps and files into the modeling workspace |
 | `routes_files.py`, `files.py` | Project file roots, browsing, previews, uploads, server path completion |
 | `routes_daq.py`, `daq.py` | DAQ results, per-residue scores, and DAQ-coloured models |
+| `routes_workbench.py`, `workbench.py` | The stored panel state of each session, and the modeling agent's panel requests (show, read, snapshot) |
+| `sequences.py` | Reads FASTA sequences and A3M, Stockholm, Clustal, and aligned FASTA alignments |
 | `routes_terminal.py`, `terminal.py` | Terminals (PTY) over WebSocket |
 | `trace.py` | Read-only view of the harness transcripts |
 | `drivers/` | One long-lived driver process per agent session |
@@ -294,7 +297,7 @@ Frontend (`app/frontend/src/`, React 19, Tailwind CSS 4, zustand):
 | `store/app.js` | App state: projects, the current view, layout, viewer requests, notifications |
 | `layout/` | The window: sidebar, conversation column, workbench, and terminal, with resizable dividers |
 | `components/` | Shared UI: buttons, menus, dialogs, the message box, Markdown, code blocks |
-| `features/` | One folder per feature: `auth`, `setup`, `settings`, `home`, `new`, `attachments`, `project`, `chat`, `viewer`, `daq`, `maps`, `files`, `terminal`, `logs` |
+| `features/` | One folder per feature: `auth`, `setup`, `settings`, `home`, `new`, `attachments`, `project`, `chat`, `viewer`, `daq`, `maps`, `files`, `sequences`, `workbench`, `terminal`, `logs` |
 
 Mol* is used as the prebuilt viewer bundle (`public/molstar/`, copied from the `molstar` package before
 each build) and driven through `viewer.plugin`.

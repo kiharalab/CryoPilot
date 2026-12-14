@@ -45,6 +45,8 @@ MODELING_FUNCTIONS = [
     "run_daq", "run_qscore", "residue_support", "validate_model_phenix", "compare_daq_stages",
     "edit_model", "trim_regions", "find_regions", "refine_phenix", "refine_rosetta",
     "render_map_model", "render_pdb",
+    "show_in_viewer", "show_daq", "show_sequence", "show_alignment", "panel_state", "daq_panel_scores",
+    "viewer_snapshot",
 ]
 DISCOVERY_FUNCTIONS = ["tools", "help", "guide_search", "guide_section"]
 REMOVED_TOOLS = ["read_file", "write_file", "bash", "grep", "view_image"]
