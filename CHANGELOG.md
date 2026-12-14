@@ -3,6 +3,10 @@
 What changed in each CryoPilot release. The website and the app show these notes
 as plain text, so write them for the people who use CryoPilot, without Markdown.
 
+## 0.6.1 - 2026-12-14
+
+- New: Settings > My models. Search the list of every model that CryoPilot supports, select the models you want, and click "Add to my models". The model menu for a new reconstruction or modeling session shows only the models in this list. Each provider shows whether its API key is set. Your list starts with the models that the menu showed before, so nothing changes until you edit it. A session that uses a model that is not in your list continues to run.
+
 ## 0.6.0 - 2026-12-12
 
 - Changed: the modeling agent now works like the reconstruction agent. It writes and runs short Python steps that call the modeling functions, and it can give one part of the work, such as checking one candidate model, to a sub-agent with a fresh context. It works step by step with you, or on its own when you ask it to.

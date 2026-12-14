@@ -10,7 +10,7 @@ import { useApp } from '../../store/app'
 import { Composer } from '../../components/Composer'
 import { InlineError } from '../../components/ui'
 import { AttachMenu, attachmentChip, attachmentKey, mapAttachment, mergeAttachments, uploadToModeling } from '../attachments/AttachMenu'
-import { ModelChip } from './AgentChips'
+import { ModelChip, startingChoice } from './AgentChips'
 import { SetupNotice, setupMessage } from './SetupNotice'
 import { modelService } from '../setup/services'
 
@@ -69,8 +69,11 @@ export function NewModeling({ initialAttachments }) {
   const [text, setText] = useState('')
   const [attachments, setAttachments] = useState(() => mergeAttachments([], initialAttachments))
   const [pending, setPending] = useState([]) // uploads in flight: [{key, name}]
-  const [model, setModel] = useState(setup?.defaults?.modeling_model || 'gpt-5.5')
-  const [effort, setEffort] = useState(setup?.defaults?.modeling_effort || 'high')
+  const [starting] = useState(() =>
+    startingChoice(setup?.defaults?.modeling_model || 'gpt-5.5', setup?.defaults?.modeling_effort || 'high', setup?.my_models),
+  )
+  const [model, setModel] = useState(starting.model)
+  const [effort, setEffort] = useState(starting.effort)
   const [suggestion, setSuggestion] = useState(null)
   const [busy, setBusy] = useState(false)
   const [submitError, setSubmitError] = useState(null)
@@ -242,7 +245,6 @@ export function NewModeling({ initialAttachments }) {
                   effort={effort}
                   onModelChange={setModel}
                   onEffortChange={setEffort}
-                  defaultModel={setup?.defaults?.modeling_model}
                 />
               </>
             }

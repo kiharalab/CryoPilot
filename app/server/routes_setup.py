@@ -13,7 +13,7 @@ import openai
 from fastapi import APIRouter, Request
 
 from ..version import VERSION
-from . import alerts, cryosparc_bridge, cryozeta_bridge, guides, modeling_toolchain, pricing, relion_bridge, updates
+from . import alerts, cryosparc_bridge, cryozeta_bridge, guides, model_catalogue, modeling_toolchain, pricing, relion_bridge, updates
 from . import manifests  # noqa: F401  puts the reconstruction agent's modules on the import path
 import llm_client  # noqa: E402
 from .config import HARNESS_SESSION_DB, MODELING_PYTHON, REPO_ROOT
@@ -91,6 +91,8 @@ def setup_view() -> dict[str, Any]:
         "experimental": experimental_settings(),
         "relion": relion_settings(),
         "prices_as_of": pricing.PRICES_AS_OF,
+        "model_catalogue": model_catalogue.catalogue(),
+        "my_models": model_catalogue.my_models(store),
     }
 
 
@@ -314,6 +316,12 @@ async def put_settings(request: Request) -> dict[str, Any]:
             except ValueError as exc:
                 raise api_error(422, str(exc))
         store.set_setting("defaults", saved)
+
+    if "my_models" in body:
+        try:
+            store.set_setting(model_catalogue.SETTING, model_catalogue.validate(body["my_models"]))
+        except ValueError as exc:
+            raise api_error(422, str(exc))
 
     if isinstance(body.get("experimental"), dict) and "enabled" in body["experimental"]:
         store.set_setting("experimental", {"enabled": bool(body["experimental"]["enabled"])})

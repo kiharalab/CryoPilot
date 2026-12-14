@@ -8,7 +8,8 @@ import { cx } from '../../lib/cx'
 import { useApp } from '../../store/app'
 import { Details, Input, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Segmented } from '../../components/ui'
 import { EFFORTS } from '../new/AgentChips'
-import { loadAccountModels, modelGroups, suggestedModels, supportsEffort } from '../setup/services'
+import { supportsEffort } from '../setup/services'
+import { groupModels, pickerModels } from './myModels'
 
 /** Saves a settings change and puts the new setup in the store. Throws after toasting on failure. */
 export function useSaveSettings() {
@@ -95,14 +96,14 @@ export function SettingsRow({ title, description, details, htmlFor, error, stack
 }
 
 /**
- * Free-text model name with a menu of suggestions. Commits on Enter, on
- * blur, and when a suggestion is picked; an empty field restores the value.
+ * Free-text model name with a menu of My models. Commits on Enter, on
+ * blur, and when a model is picked; an empty field restores the value.
  * `onCommit(model)` may return false (or a promise of false) when saving failed.
  */
 export function ModelInput({ id, value, onCommit, invalid, className }) {
   const [text, setText] = useState(value || '')
-  const [accountModels, setAccountModels] = useState(null)
-  const openaiConfigured = useApp((state) => Boolean(state.setup?.openai?.configured))
+  const myModels = useApp((state) => state.setup?.my_models)
+  const setSettingsSection = useApp((state) => state.setSettingsSection)
   const lastSent = useRef(value || '')
 
   useEffect(() => {
@@ -124,7 +125,7 @@ export function ModelInput({ id, value, onCommit, invalid, className }) {
     })
   }
 
-  const groups = modelGroups(suggestedModels(accountModels))
+  const groups = groupModels(pickerModels(myModels, value))
   const pick = (model) => {
     setText(model)
     commit(model)
@@ -151,15 +152,11 @@ export function ModelInput({ id, value, onCommit, invalid, className }) {
         }}
         className="pr-9"
       />
-      <Menu
-        onOpenChange={(open) => {
-          if (open && accountModels === null && openaiConfigured) loadAccountModels().then(setAccountModels)
-        }}
-      >
+      <Menu>
         <MenuTrigger asChild>
           <button
             type="button"
-            aria-label="Suggested models"
+            aria-label="My models"
             className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-faint hover:bg-hover hover:text-fg data-[state=open]:bg-hover"
           >
             <ChevronDown size={14} strokeWidth={1.75} />
@@ -177,6 +174,8 @@ export function ModelInput({ id, value, onCommit, invalid, className }) {
               ))}
             </Fragment>
           ))}
+          <MenuSeparator />
+          <MenuItem onSelect={() => setSettingsSection('models')}>{myModels?.length ? 'Edit My models' : 'Add models to My models'}</MenuItem>
         </MenuContent>
       </Menu>
     </div>

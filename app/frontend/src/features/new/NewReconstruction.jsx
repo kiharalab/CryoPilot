@@ -12,7 +12,7 @@ import { Composer } from '../../components/Composer'
 import { Button, Details, Field, InlineError, Input, Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger, Segmented, Switch } from '../../components/ui'
 import { PathInput } from './PathInput'
 import { ProjectPicker, findProject, useCryosparcProjects } from './ProjectPicker'
-import { GuideChip, ModelChip, RECONSTRUCTION_EFFORTS } from './AgentChips'
+import { GuideChip, ModelChip, RECONSTRUCTION_EFFORTS, startingChoice } from './AgentChips'
 import { SetupNotice, setupMessage } from './SetupNotice'
 import { modelService } from '../setup/services'
 
@@ -277,8 +277,11 @@ export function NewReconstruction() {
   const [errors, setErrors] = useState({})
   const [submitError, setSubmitError] = useState(null)
   const [busy, setBusy] = useState(false)
-  const [model, setModel] = useState(setup?.defaults?.reconstruction_model || 'gpt-5.5')
-  const [effort, setEffort] = useState(setup?.defaults?.reconstruction_effort || 'xhigh')
+  const [starting] = useState(() =>
+    startingChoice(setup?.defaults?.reconstruction_model || 'gpt-5.5', setup?.defaults?.reconstruction_effort || 'xhigh', setup?.my_models),
+  )
+  const [model, setModel] = useState(starting.model)
+  const [effort, setEffort] = useState(starting.effort)
   const [guides, setGuides] = useState([])
   const [guide, setGuide] = useState(setup?.processing_guide || 'original')
   const scrollRef = useRef(null)
@@ -665,7 +668,6 @@ export function NewReconstruction() {
                     effort={effort}
                     onModelChange={setModel}
                     onEffortChange={setEffort}
-                    defaultModel={setup?.defaults?.reconstruction_model}
                     efforts={RECONSTRUCTION_EFFORTS}
                   />
                   <GuideChip guides={guides} value={guide} onChange={setGuide} defaultGuide={setup?.processing_guide} />

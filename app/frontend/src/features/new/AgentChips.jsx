@@ -5,8 +5,10 @@ import { forwardRef, useState } from 'react'
 import { BookOpen, Check, ChevronDown } from 'lucide-react'
 import { cx } from '../../lib/cx'
 import { pluralize } from '../../lib/format'
+import { useApp } from '../../store/app'
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui'
-import { OPENAI_MODELS, fallbackEffort, modelGroups, supportsEffort } from '../setup/services'
+import { fallbackEffort, supportsEffort } from '../setup/services'
+import { groupModels, initialModel, pickerModels } from '../settings/myModels'
 
 export const EFFORTS = [
   { value: 'minimal', label: 'Minimal' },
@@ -79,14 +81,27 @@ function Choice({ selected, onSelect, disabled, children, className }) {
 }
 
 /**
- * Model and reasoning effort for one session.
- * Props: model, effort, onModelChange(model), onEffortChange(effort), defaultModel,
+ * The model and effort a new session starts with: the defaults from Settings,
+ * or the first of My models when the default model is not one of them.
+ */
+export function startingChoice(defaultModel, defaultEffort, myModels) {
+  const model = initialModel(defaultModel, myModels)
+  const effort = model === defaultModel || supportsEffort(model, defaultEffort) ? defaultEffort : fallbackEffort(model, defaultEffort)
+  return { model, effort }
+}
+
+/**
+ * Model and reasoning effort for one session. The models are My models from
+ * Settings, plus the chosen model when it is not one of them.
+ * Props: model, effort, onModelChange(model), onEffortChange(effort),
  * efforts (the choices; EFFORTS unless given).
  */
-export function ModelChip({ model, effort, onModelChange, onEffortChange, defaultModel, efforts = EFFORTS, disabled }) {
+export function ModelChip({ model, effort, onModelChange, onEffortChange, efforts = EFFORTS, disabled }) {
   const [open, setOpen] = useState(false)
   const [custom, setCustom] = useState('')
-  const groups = modelGroups(OPENAI_MODELS, [defaultModel, model])
+  const myModels = useApp((state) => state.setup?.my_models)
+  const openSettings = useApp((state) => state.openSettings)
+  const groups = groupModels(pickerModels(myModels, model))
   const customLabel = 'Another model name'
 
   // A model that does not accept the chosen effort starts at the nearest one it does.
@@ -127,6 +142,22 @@ export function ModelChip({ model, effort, onModelChange, onEffortChange, defaul
       >
         <div role="menu" aria-label="Model">
           <div className="max-h-[clamp(8rem,calc(var(--radix-popover-content-available-height)-18rem),19rem)] overflow-y-auto">
+            {myModels?.length ? null : (
+              <p className="px-2.5 pb-1 pt-2 text-sm text-muted">
+                My models is empty.{' '}
+                <button
+                  type="button"
+                  data-choice
+                  onClick={() => {
+                    setOpen(false)
+                    openSettings('models')
+                  }}
+                  className="rounded font-medium text-accent-text hover:underline focus-visible:underline focus-visible:outline-none"
+                >
+                  Add models in Settings
+                </button>
+              </p>
+            )}
             {groups.map((group) => (
               <div key={group.service} role="group" aria-label={group.label}>
                 <ChoiceHeader>{group.label}</ChoiceHeader>

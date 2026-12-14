@@ -1,7 +1,7 @@
 // The settings dialog: a section list on the left and the section on the
 // right. Every control saves as soon as it changes. Open it with
 // openSettings(section) from anywhere; ⌘, opens General.
-import { Atom, Bell, CircleDollarSign, ExternalLink, FlaskConical, Info, KeyRound, Monitor, Moon, SlidersHorizontal, Sun, Waypoints } from 'lucide-react'
+import { Atom, Bell, Boxes, CircleDollarSign, ExternalLink, FlaskConical, Info, KeyRound, Monitor, Moon, SlidersHorizontal, Sun, Waypoints } from 'lucide-react'
 import { cx } from '../../lib/cx'
 import { modKeyLabel } from '../../lib/platform'
 import { useApp } from '../../store/app'
@@ -13,11 +13,13 @@ import { AccountsSection } from './AccountsSection'
 import { AlertsSection, SpendingSection } from './AlertsSection'
 import { ModelingSection, ReconstructionSection } from './AgentSections'
 import { ExperimentalSection } from './ExperimentalSection'
+import { MyModelsSection } from './MyModelsSection'
 import { SettingsGroup, SettingsRow } from './controls'
 
 const SECTIONS = [
   { id: 'general', label: 'General', icon: SlidersHorizontal, component: GeneralSection },
   { id: 'accounts', label: 'Accounts', icon: KeyRound, component: AccountsSection },
+  { id: 'models', label: 'My models', icon: Boxes, component: MyModelsSection },
   { id: 'reconstruction', label: 'Reconstruction', icon: Waypoints, component: ReconstructionSection },
   { id: 'modeling', label: 'Modeling', icon: Atom, component: ModelingSection },
   { id: 'alerts', label: 'Alerts', icon: Bell, component: AlertsSection },

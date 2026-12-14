@@ -162,14 +162,10 @@ def test_unknown_models_have_no_estimate_and_ollama_is_free():
 
 
 def test_every_model_the_app_suggests_has_a_price():
-    source = (REPO_ROOT / "app/frontend/src/features/setup/services.jsx").read_text()
-    import re
+    from app.server.model_catalogue import DEFAULT_MY_MODELS
 
-    lists = re.findall(r"export const (?:OPENAI|CLAUDE|GEMINI)_MODELS = \[(.*?)\]", source, re.DOTALL)
-    assert len(lists) == 3
-    suggested = re.findall(r"'([\w.-]+)'", " ".join(lists))
-    assert "gpt-6.2-astra" in suggested and "claude-opus-5-5" in suggested and "gemini-4-neon" in suggested
-    for model in suggested:
+    assert "gpt-6.2-astra" in DEFAULT_MY_MODELS and "claude-opus-5-5" in DEFAULT_MY_MODELS and "gemini-4-neon" in DEFAULT_MY_MODELS
+    for model in DEFAULT_MY_MODELS:
         assert pricing.price_for(model), model
 
 

@@ -7,6 +7,7 @@ import { api } from '../../lib/api'
 import { cx } from '../../lib/cx'
 import { pluralize } from '../../lib/format'
 import { Field, IconButton, Input } from '../../components/ui'
+import { modelService } from '../settings/myModels'
 
 export const SERVICE_NAMES = { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Google Gemini', cryosparc: 'CryoSPARC', cryozeta: 'CryoZeta' }
 
@@ -18,19 +19,7 @@ export function isKeyService(service) {
   return KEY_SERVICES.includes(service)
 }
 
-/** The service whose API key runs a model: Claude models run on Anthropic, Gemini models on Google. */
-export function modelService(model) {
-  const name = String(model || '')
-  if (name.startsWith('claude-')) return 'anthropic'
-  if (name.startsWith('gemini-')) return 'gemini'
-  return 'openai'
-}
-
-/** Claude models the agents can run on, most capable first. */
-export const CLAUDE_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5']
-
-/** The Gemini 4 models, in the order Google lists them. */
-export const GEMINI_MODELS = ['gemini-4-carbon', 'gemini-4-neon', 'gemini-4-hydrogen', 'gemini-4-argon']
+export { modelService }
 
 /** The model both agents start on when setup chooses a provider. OpenAI's is the server's default. */
 const SETUP_MODELS = { anthropic: 'claude-sonnet-5-5', gemini: 'gemini-4-neon' }
@@ -145,7 +134,6 @@ const TESTS = { openai: api.testOpenai, anthropic: api.testAnthropic, gemini: ap
 /** Turns a test response into the line shown under the form. */
 function describeTest(service, response, setup) {
   if (isKeyService(service)) {
-    if (service === 'openai') rememberModels(response.models)
     const text = `Connected. ${pluralize(response.model_count || 0, 'model')} available to this key.`
     const model = setup?.defaults?.reconstruction_model || 'gpt-5.5'
     if (response.default_model_available === false && modelService(model) === service) {
@@ -188,37 +176,7 @@ export async function saveAndTest(service, values, setup, settings = null) {
   return { ...tested, setup: tested.setup || saved }
 }
 
-// ------------------------------------------------------------ OpenAI models
-/** OpenAI models to offer: GPT-5.5, the default used in the paper, then the newest ones. */
-export const OPENAI_MODELS = [
-  'gpt-5.5',
-  'gpt-6.2-astra',
-  'gpt-6.2-sol',
-  'gpt-6.1-sol',
-  'gpt-6-astra',
-  'gpt-6.1-terra',
-  'gpt-5.6-sol',
-  'gpt-5.6-luna',
-]
-
-/**
- * The model menus' groups, one per provider: `openai` (the account's models
- * once known) then the Claude and Gemini models. `extra` names, such as the
- * session's own model, join their provider's group.
- */
-export function modelGroups(openai = OPENAI_MODELS, extra = []) {
-  const groups = [
-    { service: 'openai', label: 'OpenAI', models: [...openai] },
-    { service: 'anthropic', label: 'Anthropic', models: [...CLAUDE_MODELS] },
-    { service: 'gemini', label: 'Google', models: [...GEMINI_MODELS] },
-  ]
-  for (const model of extra.filter(Boolean)) {
-    const group = groups.find((entry) => entry.service === modelService(model))
-    if (!group.models.includes(model)) group.models.push(model)
-  }
-  return groups.filter((group) => group.models.length)
-}
-
+// ------------------------------------------------------------ efforts
 // Reasoning efforts the newest OpenAI models accept, from their model pages:
 // none of them takes 'minimal', and the GPT-6.2 models, GPT-6 Astra and GPT-6.1 Sol always reason.
 // Other models, and Claude models (whose client maps the levels), take every level offered.
@@ -249,49 +207,6 @@ export function supportsEffort(model, effort) {
 export function fallbackEffort(model, effort) {
   const efforts = MODEL_EFFORTS[model] || []
   return ['xhigh', 'max'].includes(effort) && efforts.includes('high') ? 'high' : 'low'
-}
-
-let accountModelsPromise = null
-
-function modelRank(id) {
-  const match = /^gpt-(\d+)(?:\.(\d+))?(?:-(astra|pro|sol|terra|mini|luna|nano))?$/.exec(id)
-  if (!match) return null
-  const tier = { astra: 0, undefined: 1, pro: 2, sol: 3, terra: 4, mini: 5, luna: 6, nano: 7 }[match[3]]
-  return { major: Number(match[1]), minor: Number(match[2] || 0), tier }
-}
-
-/** GPT-5 and later chat models from an OpenAI model list, newest first. */
-function chatModels(models) {
-  return (models || [])
-    .map((id) => ({ id, rank: modelRank(id) }))
-    .filter((entry) => entry.rank && entry.rank.major >= 5)
-    .sort((a, b) => b.rank.major - a.rank.major || b.rank.minor - a.rank.minor || a.rank.tier - b.rank.tier)
-    .map((entry) => entry.id)
-}
-
-function rememberModels(models) {
-  const list = chatModels(models)
-  if (list.length) accountModelsPromise = Promise.resolve(list)
-}
-
-/** Model names to suggest: the account's GPT models once known, else a short default list. */
-export function suggestedModels(accountModels) {
-  const merged = [...OPENAI_MODELS, ...(accountModels || [])]
-  return [...new Set(merged)].slice(0, 10)
-}
-
-/** The account's GPT models, fetched once per page load. Resolves to [] when unavailable. */
-export function loadAccountModels() {
-  if (!accountModelsPromise) {
-    accountModelsPromise = api
-      .testOpenai()
-      .then((response) => chatModels(response.models))
-      .catch(() => {
-        accountModelsPromise = null
-        return []
-      })
-  }
-  return accountModelsPromise
 }
 
 // ----------------------------------------------------------------- display
