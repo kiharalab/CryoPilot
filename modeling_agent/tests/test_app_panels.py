@@ -79,6 +79,17 @@ class PanelFunctionTests(unittest.TestCase):
         self.assertTrue(payload["replace"])
         self.assertIn("map.mrc at 0.02", str(result))
 
+    def test_show_in_viewer_takes_the_level_in_sigma(self):
+        self.hooks.answers["show_viewer"] = {"shown": [{"kind": "volume", "path": "map.mrc", "sigma": 3.5}], "browser_open": True}
+        result = self.env["show_in_viewer"]("model.cif", "map.mrc", sigma=3.5)
+        _, payload, _ = self.hooks.requests[-1]
+        self.assertEqual(payload["sigma"], 3.5)
+        self.assertEqual(payload["contour"], 0.0)
+        self.assertIn("map.mrc at 3.5 sigma", str(result))
+        with self.assertRaises(ToolError):
+            self.env["show_in_viewer"]("model.cif", "map.mrc", contour=0.3, sigma=3.5)
+        self.assertEqual(len(self.hooks.requests), 1)
+
     def test_paths_outside_the_workspace_are_refused(self):
         for path in ("../other/secret.cif", str(self.root / "workspaces" / "other" / "secret.cif"), "/etc/hosts"):
             with self.assertRaises(ToolError, msg=path):

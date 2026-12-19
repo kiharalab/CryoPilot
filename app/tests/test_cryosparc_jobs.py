@@ -547,6 +547,58 @@ def test_small_maps_are_served_as_they_are(env):
     assert json.loads(response.headers["x-map-stats"])["bin_factor"] == 1
 
 
+def test_preview_works_where_mmap_is_refused(env, monkeypatch, tmp_path):
+    # Some FUSE mounts refuse shared memory maps (ENODEV). The preview then
+    # falls back to plain file reads.
+    import mmap
+
+    def refuse(*args, **kwargs):
+        raise OSError(19, "No such device")
+
+    monkeypatch.setattr(mmap, "mmap", refuse)
+    data = (np.arange(9 * 10 * 11, dtype=np.float32).reshape(9, 10, 11) % 7) - 2.0
+    source = tmp_path / "odd.mrc"
+    with mrcfile.new(str(source)) as mrc:
+        mrc.set_data(data)
+        mrc.voxel_size = 2.0
+    target = tmp_path / "odd_preview.mrc"
+    stats = volumes._pool(source, target, 2)
+    assert stats["shape"] == [11, 10, 9]
+    assert stats["mean"] == pytest.approx(float(data.mean()), rel=1e-6)
+    assert stats["max"] == pytest.approx(float(data.max()))
+    with mrcfile.open(str(target)) as mrc:
+        assert mrc.data.shape == (4, 5, 5)
+        assert mrc.data[1, 2, 3] == pytest.approx(float(data[2:4, 4:6, 6:8].mean()))
+
+
+def test_preview_memory_maps_when_it_can(monkeypatch, tmp_path):
+    def no_file_reads(*args, **kwargs):
+        raise AssertionError("read the file although mmap works")
+
+    monkeypatch.setattr(volumes.np, "fromfile", no_file_reads)
+    data = np.arange(6 * 6 * 6, dtype=np.float32).reshape(6, 6, 6)
+    source = tmp_path / "mapped.mrc"
+    with mrcfile.new(str(source)) as mrc:
+        mrc.set_data(data)
+    stats = volumes._pool(source, tmp_path / "mapped_preview.mrc", 2)
+    assert stats["mean"] == pytest.approx(float(data.mean()))
+
+
+def test_preview_rejects_flat_and_short_files(tmp_path):
+    flat = tmp_path / "flat.mrc"
+    with mrcfile.new(str(flat)) as mrc:
+        mrc.set_data(np.zeros((10, 10), dtype=np.float32))
+    with pytest.raises(volumes.VolumeError, match="not a 3D map"):
+        volumes._pool(flat, tmp_path / "flat_preview.mrc", 1)
+
+    short = tmp_path / "short.mrc"
+    with mrcfile.new(str(short)) as mrc:
+        mrc.set_data(np.zeros((4, 4, 4), dtype=np.float32))
+    short.write_bytes(short.read_bytes()[:-16])
+    with pytest.raises(volumes.VolumeError, match="shorter than its header"):
+        volumes._pool(short, tmp_path / "short_preview.mrc", 1)
+
+
 def test_volume_errors(env):
     url = f"/api/sessions/{env.session['id']}/cryosparc/volume"
     assert get(env, url, job="J29", name="nonexistent").status_code == 404

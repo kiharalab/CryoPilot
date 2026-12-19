@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { comparable, layerRequest, needsReport, storableUrl, storedLayer, viewerPlan } from './state.js'
+import { comparable, layerRequest, needsReport, storableUrl, storedLayer, storedSigma, viewerPlan } from './state.js'
 
 const MODEL = { key: 'file:modeling:model.cif', kind: 'structure', url: '/api/projects/p/files/raw?root=modeling&path=model.cif', label: 'model.cif', visible: true, colorMode: 'chain' }
 const MAP = { key: 'file:modeling:map.mrc', kind: 'volume', url: '/api/projects/p/files/raw?root=modeling&path=map.mrc&preview=1', label: 'map.mrc', visible: true, level: 0.02 }
@@ -47,6 +47,26 @@ test('a loaded layer gets visibility, colour and contour tweaks', () => {
   ])
   const volume = viewerPlan({ layers: [{ ...MAP, sigma: 2 }] }, [{ ...MAP, status: 'ready', sigma: 1.5 }])
   assert.deepEqual(volume.requests, [{ kind: 'level', key: MAP.key, sigma: 2 }])
+})
+
+test('a level the agent gives changes a map that is already shown', () => {
+  // The user set 3σ by hand; the agent then asks for an absolute level (mean + 3.5 sd) or for 3.5σ.
+  const shown = { ...MAP, status: 'ready', sigma: 3, stats: { min: -0.2, max: 0.97, mean: 0.0274, sigma: 0.0946 } }
+  const absolute = viewerPlan({ layers: [{ ...MAP, level: 0.0274 + 3.5 * 0.0946 }] }, [shown])
+  assert.deepEqual(absolute.requests, [{ kind: 'level', key: MAP.key, sigma: 3.5 }])
+  const relative = viewerPlan({ layers: [{ ...MAP, level: undefined, sigma: 3.5 }] }, [shown])
+  assert.deepEqual(relative.requests, [{ kind: 'level', key: MAP.key, sigma: 3.5 }])
+  // Once the viewer shows that level, nothing more is asked.
+  assert.deepEqual(viewerPlan({ layers: [{ ...MAP, level: 0.0274 + 3.5 * 0.0946 }] }, [{ ...shown, sigma: 3.5 }]).requests, [])
+  assert.equal(storedSigma({ ...MAP }, { stats: null }), null)
+})
+
+test('a level the user sets is what the browser reports', () => {
+  const stored = { revision: 4, viewer: { layers: [{ ...MAP, level: undefined, sigma: 1.61, status: 'ready', source: 'agent' }], focus: null, selection: { count: 0, residues: [] } } }
+  const layer = storedLayer({ ...MAP, status: 'ready', sigma: 3, opacity: 0.5, style: 'surface' }, 'agent')
+  assert.equal(layer.sigma, 3)
+  const panels = { viewer: { layers: [layer], focus: null, selection: { count: 0, residues: [] } } }
+  assert.equal(needsReport(panels, stored), true)
 })
 
 test('a focus request is carried out once', () => {

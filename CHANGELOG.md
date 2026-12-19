@@ -3,6 +3,12 @@
 What changed in each CryoPilot release. The website and the app show these notes
 as plain text, so write them for the people who use CryoPilot, without Markdown.
 
+## 0.6.3 - 2026-12-19
+
+- Fixed: when the modeling agent changes the level of a map that the viewer already shows, the viewer now shows the new level. Before, the level control kept the old level, and the agent's change was lost.
+- New: the modeling agent can give a map level in sigma, which is the scale of the viewer's level control.
+- Fixed: maps on network drives that do not allow memory-mapped files, such as some FUSE mounts, now open in the viewer.
+
 ## 0.6.2 - 2026-12-14
 
 - New: the modeling agent can use the workbench panels. It can show a model and a map in the viewer, colour a model by its DAQ scores in the DAQ tab, open a sequence or an alignment, and focus a residue. It can also read what the panels show, including the residue that you clicked, and save a picture of the viewer to look at. The tabs follow the agent while it works, and each session keeps its panels when you open it again.

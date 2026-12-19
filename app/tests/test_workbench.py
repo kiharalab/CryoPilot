@@ -251,6 +251,36 @@ def test_panel_state_reads_paths_not_urls(client, session, workspace):
     assert view["tab"] == "sequence" and view["browser_open"] is False
 
 
+def test_a_level_round_trip_between_the_user_and_the_agent(client, session, workspace):
+    write_daq_run(workspace)
+    ask(session, "show_viewer", model_path="data/model.pdb", map_path="data/map.mrc")
+
+    def report(sigma):
+        _, state = store.get_workbench(session["id"])
+        layers = [dict(layer, status="ready") for layer in state["viewer"]["layers"]]
+        layers[1].pop("level", None)
+        layers[1]["sigma"] = sigma
+        client.put(f"/api/sessions/{session['id']}/workbench", json={"client_id": "tab", "panels": {
+            "viewer": {"layers": layers, "focus": None, "selection": {"count": 0, "residues": []}}}})
+
+    # The user raises the level by hand; the agent reads that level.
+    report(3.0)
+    assert ask(session, "read")["viewer"]["layers"][1]["sigma"] == 3.0
+    # The agent asks for 3.5 sigma; the stored map has that level, not the user's 3.0.
+    shown = ask(session, "show_viewer", model_path="data/model.pdb", map_path="data/map.mrc", sigma=3.5)
+    assert shown["shown"][1] == {"kind": "volume", "path": "data/map.mrc", "sigma": 3.5}
+    _, state = store.get_workbench(session["id"])
+    density = state["viewer"]["layers"][1]
+    assert density["sigma"] == 3.5 and "level" not in density
+    # The browser shows it and reports the same level back.
+    report(3.5)
+    assert ask(session, "read")["viewer"]["layers"][1]["sigma"] == 3.5
+    with pytest.raises(workbench.WorkbenchError, match="not both"):
+        ask(session, "show_viewer", map_path="data/map.mrc", contour=0.3, sigma=3.5)
+    with pytest.raises(workbench.WorkbenchError, match="needs a map"):
+        ask(session, "show_viewer", model_path="data/model.pdb", sigma=3.5)
+
+
 # --------------------------------------------------------- sequences, MSAs
 def test_fasta_records_and_chain_ids(tmp_path):
     path = tmp_path / "a.fasta"

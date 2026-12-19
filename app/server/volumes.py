@@ -11,11 +11,13 @@ next to the preview.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import math
 import os
 import threading
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -77,15 +79,47 @@ def _pool(source: Path, target: Path, factor: int) -> dict[str, Any]:
     """Mean-pool ``source`` by ``factor`` into ``target``; return the full map's stats."""
 
     import mrcfile
+    from mrcfile.utils import data_dtype_from_header, data_shape_from_header
 
-    with mrcfile.mmap(str(source), mode="r", permissive=True) as mrc:
-        data = mrc.data
-        if data is None or data.ndim != 3:
-            raise VolumeError(f"{source.name} is not a 3D map")
-        nz, ny, nx = (int(n) for n in data.shape)
+    with mrcfile.open(str(source), mode="r", permissive=True, header_only=True) as mrc:
+        header = mrc.header
+        shape = data_shape_from_header(header)
+        dtype = data_dtype_from_header(header)
         voxel = (float(mrc.voxel_size.x), float(mrc.voxel_size.y), float(mrc.voxel_size.z))
-        origin = _origin_xyz(mrc.header, voxel)
-        axis_order = (int(mrc.header.mapc), int(mrc.header.mapr), int(mrc.header.maps))
+    if len(shape) != 3:
+        raise VolumeError(f"{source.name} is not a 3D map")
+    nz, ny, nx = (int(n) for n in shape)
+    data_offset = int(header.nbytes) + int(header.nsymbt)
+    section_values = ny * nx
+    if source.stat().st_size < data_offset + nz * section_values * dtype.itemsize:
+        raise VolumeError(f"{source.name} is shorter than its header says")
+    origin = _origin_xyz(header, voxel)
+    axis_order = (int(header.mapc), int(header.mapr), int(header.maps))
+
+    with contextlib.ExitStack() as stack:
+        # Memory-map the map when the filesystem allows it. Some network
+        # filesystems (FUSE mounts with direct I/O) refuse mmap; mrcfile then
+        # gives no data, so read sections with plain file reads instead.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            try:
+                mapped = stack.enter_context(mrcfile.mmap(str(source), mode="r", permissive=True)).data
+            except (OSError, ValueError):
+                mapped = None
+
+        if mapped is not None and mapped.shape == (nz, ny, nx):
+
+            def sections(z0: int, count: int) -> np.ndarray:
+                return mapped[z0 : z0 + count]
+
+        else:
+            handle = stack.enter_context(source.open("rb"))
+
+            def sections(z0: int, count: int) -> np.ndarray:
+                handle.seek(data_offset + z0 * section_values * dtype.itemsize)
+                flat = np.fromfile(handle, dtype=dtype, count=count * section_values)
+                return flat.reshape(-1, ny, nx)
+
         out_z, out_y, out_x = nz // factor, ny // factor, nx // factor
         if factor > 1 and min(out_z, out_y, out_x) < 1:
             raise VolumeError(f"{source.name} is too small to bin by {factor}")
@@ -97,7 +131,7 @@ def _pool(source: Path, target: Path, factor: int) -> dict[str, Any]:
         # slab even for very large maps; the statistics cover the whole map.
         step = factor if factor > 1 else max(1, 16 * 1024**2 // max(ny * nx * 4, 1))
         for z0 in range(0, nz, step):
-            slab = np.asarray(data[z0 : z0 + step], dtype=np.float64)
+            slab = np.asarray(sections(z0, min(step, nz - z0)), dtype=np.float64)
             finite = slab[np.isfinite(slab)]
             if finite.size:
                 total += float(finite.sum())

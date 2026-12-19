@@ -104,10 +104,24 @@ export function layerTweaks(layer, shown) {
   if (layer.kind === 'structure' && layer.colorMode && layer.colorMode !== shown.colorMode && (shown.colorModes || []).includes(layer.colorMode)) {
     tweaks.push({ kind: 'color', key: layer.key, mode: layer.colorMode })
   }
-  if (layer.kind === 'volume' && finite(layer.sigma) && finite(shown.sigma) && Math.abs(layer.sigma - shown.sigma) > 0.005) {
-    tweaks.push({ kind: 'level', key: layer.key, sigma: layer.sigma })
+  const sigma = layer.kind === 'volume' ? storedSigma(layer, shown) : null
+  if (finite(sigma) && finite(shown.sigma) && Math.abs(sigma - shown.sigma) > 0.005) {
+    tweaks.push({ kind: 'level', key: layer.key, sigma })
   }
   return tweaks
+}
+
+/**
+ * The level of a stored map in σ of the loaded map. The agent may give an absolute level
+ * instead; it is converted with the loaded grid's statistics, as a new load does.
+ */
+export function storedSigma(layer, shown) {
+  if (finite(layer.sigma)) return layer.sigma
+  const stats = shown?.stats
+  if (finite(layer.level) && finite(stats?.mean) && finite(stats?.sigma) && stats.sigma > 0) {
+    return round((layer.level - stats.mean) / stats.sigma, 2)
+  }
+  return null
 }
 
 function comparableLayer(layer) {

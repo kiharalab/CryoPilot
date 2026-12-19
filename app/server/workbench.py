@@ -318,6 +318,11 @@ def _show_viewer(session, project, workspace, payload) -> dict[str, Any]:
     if focus and not model_rel:
         raise WorkbenchError("Focus needs a model")
     contour = _number(payload.get("contour"))
+    sigma = _number(payload.get("sigma"))
+    if contour and sigma is not None:
+        raise WorkbenchError("Give the level as contour (absolute) or as sigma, not both")
+    if sigma is not None and not map_rel:
+        raise WorkbenchError("A sigma level needs a map")
     layers = []
     if model_rel:
         layer = {"key": f"file:modeling:{model_rel}", "kind": "structure", "url": _file_url(project, model_rel),
@@ -328,7 +333,9 @@ def _show_viewer(session, project, workspace, payload) -> dict[str, Any]:
     if map_rel:
         layer = {"key": f"file:modeling:{map_rel}", "kind": "volume", "url": _file_url(project, map_rel, preview=True),
                  "label": Path(map_rel).name, "visible": True, "source": "agent"}
-        if contour is not None and contour != 0:
+        if sigma is not None:
+            layer["sigma"] = round(sigma, 3)
+        elif contour is not None and contour != 0:
             layer["level"] = contour
         layers.append(layer)
     replace = payload.get("replace", True) is not False
@@ -347,7 +354,7 @@ def _show_viewer(session, project, workspace, payload) -> dict[str, Any]:
     revision, state, _ = store.update_workbench(session["id"], change)
     _publish(session["id"], revision, state, "agent")
     return {"shown": [{"kind": layer["kind"], "path": model_rel if layer["kind"] == "structure" else map_rel,
-                       **({"level": layer["level"]} if "level" in layer else {})} for layer in layers],
+                       **{name: layer[name] for name in ("level", "sigma") if name in layer}} for layer in layers],
             "replaced": replace, "focus": focus, "browser_open": bus.has_subscribers(session["id"])}
 
 

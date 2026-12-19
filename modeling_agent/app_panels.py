@@ -60,21 +60,27 @@ def _browser_note(answer: dict[str, Any]) -> str:
     )
 
 
-def show_in_viewer(model_path="", map_path="", contour=0.0, focus="", color="chain", replace=True):
+def show_in_viewer(model_path="", map_path="", contour=0.0, sigma=None, focus="", color="chain", replace=True):
     """Show a model, a map, or both in the app's Viewer tab, for the user to look at with you.
 
     The Viewer tab comes forward. The user can turn the model, change the contour, and
     pick residues; `panel_state()` reads what they did. Use it to point the user at what
-    you are talking about, for example a weak region with its density.
+    you are talking about, for example a weak region with its density. To change only
+    the level of a map that is shown, call it again with the same files and the new level.
 
-    Returns: shown (kind, path, level), replaced, focus, browser_open.
+    Give the level as `sigma` when you talk about σ: it is the scale of the Viewer's level
+    control and of the sigma that `panel_state()` reports. For a large map the Viewer shows
+    a binned copy, so σ computed from the full map differs from the Viewer's σ.
 
-    Example: `show_in_viewer("final_model.cif", "map.mrc", contour=0.012, focus="A:40-60")`
+    Returns: shown (kind, path, level or sigma), replaced, focus, browser_open.
+
+    Example: `show_in_viewer("final_model.cif", "map.mrc", sigma=3.5, focus="A:40-60")`
 
     Args:
         model_path: PDB or mmCIF model in the workspace.
         map_path: MRC/MAP map in the workspace, in the same frame as the model.
         contour: Absolute map level; 0 lets the viewer choose (the level enclosing ~1% of voxels).
+        sigma: Map level in σ above the mean, as the Viewer shows it; use this or contour.
         focus: Chain "A", residue "A:45", or range "A:40-60" to centre on; needs a model.
         color: Model colouring: chain, daq (B-factors hold DAQ scores, as in run_daq's aa.cif),
             bfactor, plddt, secondary, rainbow, entity, residue, hydrophobicity, or element.
@@ -85,9 +91,18 @@ def show_in_viewer(model_path="", map_path="", contour=0.0, focus="", color="cha
                "replace": bool(replace)}
     if not payload["model_path"] and not payload["map_path"]:
         raise ToolError("Give a model_path, a map_path, or both.")
+    if sigma is not None:
+        if payload["contour"]:
+            raise ToolError("Give the level as contour (absolute) or as sigma, not both.")
+        payload["sigma"] = float(sigma)
+
+    def level(item):
+        if "sigma" in item:
+            return f" at {item['sigma']:g} sigma"
+        return f" at {item['level']:g}" if "level" in item else ""
+
     answer = _ask("show_viewer", payload)
-    shown = ", ".join(f"{item['kind']} {item['path']}" + (f" at {item['level']:g}" if "level" in item else "")
-                      for item in answer.get("shown") or [])
+    shown = ", ".join(f"{item['kind']} {item['path']}{level(item)}" for item in answer.get("shown") or [])
     summary = f"Viewer shows {shown}" + (f", focused on {focus}" if focus else "") + "." + _browser_note(answer)
     return Result(answer, summary=summary)
 
