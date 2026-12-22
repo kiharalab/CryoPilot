@@ -339,6 +339,37 @@ here supports that build: when the server runs compiled (`config.PACKAGED`), it 
 by running its own executable, and it moves the modeling sandbox from `modeling_agent/` to
 `~/.cryopilot/app/modeling/`, passing it to the agent as `MODELING_AGENT_SANDBOX`.
 
+### Building a release
+
+Run the release tools from the root of the same CryoPilot checkout used for development.
+Release builds require Node.js, Docker, and one lab-provided Linux x86_64 VESPER wheel
+in `packaging/wheels/`. Keep its original filename. Git ignores this directory.
+Running from source and testing the application do not require this wheel.
+
+```bash
+packaging/build_linux.sh
+```
+
+This uses [the build image](../packaging/Dockerfile) and [pinned dependencies](../packaging/requirements.lock).
+The executable, checksum, and user guide go into `build/linux-x86_64/`.
+For a Linux build host with Apptainer, set `CRYOPILOT_BUILD_SSH` and
+`CRYOPILOT_BUILD_DIR` (an absolute path on that host), then run
+`packaging/build_remote.sh`. Use a host approved to receive the wheel. The script
+copies Git-tracked sources, the built frontend, ripgrep, and the wheel to the host.
+Keep machine-specific SSH settings outside version control.
+
+For a release, check that `app/version.py`, `install.sh`, `app/frontend/package.json`,
+and the newest entry in `CHANGELOG.md` agree. Generate the website's update manifest
+from the finished binary and that changelog.
+
+```bash
+version=$(.venv/bin/python -c 'from app.version import VERSION; print(VERSION)')
+packaging/make_releases_json.py "build/linux-x86_64/cryopilot-$version-linux-x86_64" build/releases.json
+```
+
+The build and manifest commands only prepare files. Publish the manifest after the
+matching executable and checksum are available for download.
+
 ## Development
 
 ```bash

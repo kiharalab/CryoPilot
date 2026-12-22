@@ -539,10 +539,8 @@ def test_the_app_will_not_install_when_nothing_is_newer(installed, client):
 
 
 # ------------------------------------------------------------------ packaging
-# The build scripts are not in every copy of this repository, and the launcher
-# and the installer are for Linux (GNU mv, readlink -f, uname).
-needs_build_scripts = pytest.mark.skipif(not (REPO_ROOT / "packaging").is_dir(), reason="needs packaging/")
-only_on_linux = pytest.mark.skipif(sys.platform != "linux" or not (REPO_ROOT / "packaging").is_dir(), reason="needs Linux and packaging/")
+# The launcher and installer use Linux utilities (GNU mv, readlink -f, uname).
+only_on_linux = pytest.mark.skipif(sys.platform != "linux", reason="needs Linux")
 
 
 def packed(tmp_path, version="9.9.9") -> Path:
@@ -633,7 +631,6 @@ def test_the_installer_calls_a_first_install_new(tmp_path):
 
 
 # ------------------------------------------------------------------ releasing
-@needs_build_scripts
 def test_every_release_lists_its_changes_and_the_current_version_has_notes():
     sys.path.insert(0, str(REPO_ROOT / "packaging"))
     import make_releases_json
@@ -643,3 +640,18 @@ def test_every_release_lists_its_changes_and_the_current_version_has_notes():
     assert all(release["notes"] for release in releases)
     keys = [updates.version_key(release["version"]) for release in releases]
     assert keys == sorted(keys, reverse=True)
+
+
+def test_release_manifest_from_packed_program(tmp_path):
+    program = packed(tmp_path, updates.VERSION)
+    output = tmp_path / "releases.json"
+    subprocess.run(
+        [sys.executable, str(REPO_ROOT / "packaging/make_releases_json.py"), str(program), str(output)],
+        cwd=tmp_path, check=True, capture_output=True,
+    )
+    manifest = json.loads(output.read_text())
+    latest = manifest["latest"]
+    assert latest["version"] == manifest["releases"][0]["version"] == updates.VERSION
+    assert latest["sha256"] == hashlib.sha256(program.read_bytes()).hexdigest()
+    assert latest["size"] == program.stat().st_size
+    assert latest["url"].endswith("/" + program.name)

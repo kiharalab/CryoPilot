@@ -4,6 +4,7 @@
 /*/
 !/app/
 !/modeling_agent/
+!/packaging/
 !/reconstruction_agent/
 /*.png
 /*.jpg
@@ -68,5 +69,7 @@ P[0-9]*/
 /modeling_agent/modelling_results/
 /modeling_agent/modeling_*/
 
-# Build output
+# Local release inputs and build output
+/packaging/wheels/
+*.whl
 /build/

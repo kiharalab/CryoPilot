@@ -34,6 +34,8 @@ You can use both agents from a local web application or from the terminal.
 
 # Repository contents
 
+[kiharalab/CryoPilot](https://github.com/kiharalab/CryoPilot) is the canonical repository for both agents, the web application, and release tooling. Develop, test, and build releases from the same checkout.
+
 | Path | What it holds |
 | --- | --- |
 | [`reconstruction_agent/harness.py`](./reconstruction_agent/harness.py) | The reconstruction agent: model loop, context compaction, checkpoints, and command-line entry point. |
@@ -46,6 +48,7 @@ You can use both agents from a local web application or from the terminal.
 | [`modeling_agent/`](./modeling_agent) | The modeling agent, its modeling functions and guide, the vendored DAQ model, and its tests. |
 | [`app/`](./app) | The local web application (FastAPI server and React frontend) for both agents. |
 | [`setup.sh`](./setup.sh) | Creates the Python environments, builds the web frontend, and checks the external programs. |
+| [`packaging/`](./packaging) | [Linux build instructions](./app/README.md#compiled-executable), pinned build dependencies, launcher, and release manifest generator. |
 
 # System requirements
 

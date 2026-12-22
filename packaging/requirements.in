@@ -1,0 +1,24 @@
+# Everything the packaged executable compiles in: the reconstruction harness
+# (../requirements.txt), the modeling agent (../modeling_agent/pyproject.toml),
+# and the web server (../app/requirements.txt), in one environment.
+openai>=2.0.0
+anthropic>=2.3
+httpx>=0.28
+cryosparc-tools>=5.0,<5.1
+numpy>=1.26
+scipy>=1.13
+matplotlib>=3.8
+mrcfile>=1.5
+gemmi>=0.7.3
+onnxruntime>=1.22
+pillow>=11
+requests>=2.32
+fastapi>=0.104
+uvicorn>=0.24
+python-multipart>=0.0.6
+websockets>=12
+# The release build reads the VESPER wheel from packaging/wheels/.
+# The NVIDIA libraries are for its CUDA backend; build_binary.sh copies the ones it loads.
+nvidia-cuda-runtime==13.4.92
+nvidia-cufft==12.4.0.43
+nvidia-cuda-nvrtc==13.4.92
