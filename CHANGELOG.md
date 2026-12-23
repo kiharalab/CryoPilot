@@ -3,6 +3,12 @@
 What changed in each CryoPilot release. The website and the app show these notes
 as plain text, so write them for the people who use CryoPilot, without Markdown.
 
+## 0.6.5 - 2026-12-23
+
+- Sessions waiting for your next message no longer count as working agents or block a restart after an update.
+- CryoPilot shows turns paused at a spending limit separately. Resume or stop those turns before restarting.
+- CryoPilot prevents restarts while it accepts a message or starts a session.
+
 ## 0.6.4 - 2026-12-23
 
 - The Linux executable now runs both agents directly in the terminal. Use cryopilot reconstruct or cryopilot model. Running cryopilot on its own still opens the web app.

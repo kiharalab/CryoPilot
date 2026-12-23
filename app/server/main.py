@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
@@ -132,7 +132,7 @@ def _reconstruction_agent_config(requested: dict[str, Any]) -> dict[str, Any]:
     return build_agent_config(merged)
 
 
-@app.post("/api/projects/{project_id}/sessions/reconstruction")
+@app.post("/api/projects/{project_id}/sessions/reconstruction", dependencies=[Depends(routes_setup.agent_request)])
 async def create_reconstruction_session(project_id: str, request: Request) -> dict[str, Any]:
     project = require_project(project_id)
     body = await request.json()
@@ -279,7 +279,7 @@ def _modeling_message(project: dict[str, Any], body: dict[str, Any], workspace_r
     return prompt.strip()
 
 
-@app.post("/api/projects/{project_id}/sessions/modeling")
+@app.post("/api/projects/{project_id}/sessions/modeling", dependencies=[Depends(routes_setup.agent_request)])
 async def create_modeling_session(project_id: str, request: Request) -> dict[str, Any]:
     project = require_project(project_id)
     body = await request.json()
@@ -461,7 +461,7 @@ def _ensure_modeling_process(session: dict[str, Any]) -> None:
             raise
 
 
-@app.post("/api/sessions/{session_id}/start")
+@app.post("/api/sessions/{session_id}/start", dependencies=[Depends(routes_setup.agent_request)])
 def start_session(session_id: str) -> dict[str, Any]:
     session = require_session(session_id)
     require_not_view_only(session)
@@ -478,14 +478,13 @@ def start_session(session_id: str) -> dict[str, Any]:
     return session_runtime_view(store.get_session(session_id))
 
 
-@app.post("/api/sessions/{session_id}/messages")
+@app.post("/api/sessions/{session_id}/messages", dependencies=[Depends(routes_setup.agent_request)])
 async def post_message(session_id: str, request: Request) -> dict[str, Any]:
     session = require_session(session_id)
     require_not_view_only(session)
     body = await request.json()
     require_within_limit(session)
-    runtime = processes.status(session_id)
-    if runtime["running"] and runtime["state"] in {"running", "connecting", "initializing", "starting", "paused"}:
+    if processes.in_turn(session_id):
         raise api_error(409, "The agent is still working. Wait for it to finish or stop it first.")
     try:
         if session["kind"] == "modeling":

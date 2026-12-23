@@ -58,6 +58,11 @@ TERMINATE_GRACE_SECONDS = 10.0
 # How long a failed send waits for the dead driver's last events, for its own error text.
 EXIT_MESSAGE_WAIT_SECONDS = 0.3
 
+# A driver stays alive between turns. A spending-limit pause holds an unfinished
+# turn, but the agent is no longer working.
+WORKING_STATES = ("starting", "connecting", "initializing", "running")
+TURN_STATES = (*WORKING_STATES, "paused")
+
 
 class AgentProcess:
     def __init__(
@@ -127,6 +132,9 @@ class AgentProcess:
             if not isinstance(event, dict):
                 continue
             if event.get("event") == "user_turn_accepted":
+                # The driver can take time to prepare the turn before its next status.
+                self.state = "running"
+                self.detail = "Agent is working"
                 self.message_waiting = False
                 self.waiting_event_id = None
                 self.last_error = ""
@@ -229,6 +237,14 @@ class AgentProcess:
         return self.process.poll() is None
 
 
+def _driver_state(process: AgentProcess) -> str:
+    if not process.alive:
+        return "stopped"
+    if process.message_waiting and process.state not in TURN_STATES:
+        return "running"
+    return process.state
+
+
 class ProcessManager:
     def __init__(self, *, on_event: EventCallback, on_log: LogCallback) -> None:
         self._processes: dict[str, AgentProcess] = {}
@@ -241,18 +257,27 @@ class ProcessManager:
 
     def get(self, session_id: str) -> AgentProcess | None:
         with self._lock:
-            process = self._processes.get(session_id)
-        if process is not None and not process.alive and process.returncode is not None:
-            return process
-        return process
+            return self._processes.get(session_id)
 
     def is_alive(self, session_id: str) -> bool:
         process = self.get(session_id)
         return bool(process and process.alive)
 
-    def running(self) -> int:
+    def in_turn(self, session_id: str) -> bool:
+        process = self.get(session_id)
+        return process is not None and _driver_state(process) in TURN_STATES
+
+    def turn_counts(self) -> tuple[int, int]:
+        """Count working and paused agents from the same observation of each driver."""
+        working = paused = 0
         with self._lock:
-            return sum(process.alive for process in self._processes.values())
+            for process in self._processes.values():
+                state = _driver_state(process)
+                if state in WORKING_STATES:
+                    working += 1
+                elif state == "paused":
+                    paused += 1
+        return working, paused
 
     def _register(self, process: AgentProcess) -> AgentProcess:
         with self._lock:
@@ -408,10 +433,12 @@ class ProcessManager:
         process = self.get(session_id)
         if process is None:
             return {"running": False, "state": "stopped", "detail": ""}
+        state = _driver_state(process)
         return {
+            # Session clients use this flag to tell whether a driver is attached.
             "running": process.alive,
-            "state": process.state if process.alive else "stopped",
-            "detail": process.detail,
+            "state": state,
+            "detail": "Message sent" if process.message_waiting and state == "running" else process.detail,
             "pid": process.process.pid,
             "started_at": process.started_at,
         }

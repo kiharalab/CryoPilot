@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -112,8 +113,39 @@ def health() -> dict[str, Any]:
 
 
 # ----------------------------------------------------------------- updates
+_restart_lock = threading.Lock()
+_agent_requests = 0
+
+
+def agent_request():
+    """Protect a start or send until the driver takes over, including a cold start."""
+    global _agent_requests
+    with _restart_lock:
+        if updates.restart_requested:
+            raise api_error(409, "CryoPilot is restarting. Try again when it comes back.")
+        _agent_requests += 1
+    try:
+        yield
+    finally:
+        with _restart_lock:
+            _agent_requests -= 1
+
+
 def _update_view() -> dict[str, Any]:
-    return {**updates.status(), "agents_running": processes.running()}
+    working, paused = processes.turn_counts()
+    reasons = []
+    if working:
+        reasons.append("1 agent is still working." if working == 1 else f"{working} agents are still working.")
+    if paused:
+        reasons.append(
+            "1 agent is paused at its spending limit." if paused == 1 else f"{paused} agents are paused at their spending limits."
+        )
+        reasons.append("Resume or stop the paused work before restarting.")
+    elif working:
+        reasons.append("Restart when the work is done.")
+    elif _agent_requests:
+        reasons.append("CryoPilot is starting a turn. Try again when it finishes.")
+    return {**updates.status(), "agents_running": working, "restart_blocker": " ".join(reasons) or None}
 
 
 @router.get("/api/update")
@@ -143,15 +175,16 @@ def install_update() -> dict[str, Any]:
 
 @router.post("/api/update/restart")
 def restart_for_update() -> dict[str, Any]:
-    # A restart stops the agents, so it waits until they are done.
-    running = processes.running()
-    if running:
-        raise api_error(409, f"{running} agent{'' if running == 1 else 's'} still running. Restart when they are done.")
-    try:
-        updates.restart()
-    except updates.UpdateError as exc:
-        raise api_error(409, str(exc))
-    return _update_view()
+    # Once restart() succeeds, no new message may slip in before shutdown.
+    with _restart_lock:
+        view = _update_view()
+        if view["restart_blocker"]:
+            raise api_error(409, view["restart_blocker"])
+        try:
+            updates.restart()
+        except updates.UpdateError as exc:
+            raise api_error(409, str(exc))
+        return view
 
 
 # ----------------------------------------------------------------- license

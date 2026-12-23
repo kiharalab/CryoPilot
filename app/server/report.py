@@ -122,7 +122,7 @@ def _usage_section(session: dict[str, Any]) -> tuple[list[str], dict[str, Any]]:
 def _header(session: dict[str, Any], kind_label: str) -> list[str]:
     project = store.get_project(session["project_id"])
     lines = [f"# Run report: {session['title']}", "", f"{kind_label} session in project {project['title']}."]
-    if processes.is_alive(session["id"]) and processes.status(session["id"])["state"] in {"starting", "connecting", "initializing", "running", "paused"}:
+    if processes.in_turn(session["id"]):
         lines += ["", "**This run is still going, so this report describes it as it stands now.**"]
     return lines
 

@@ -11,7 +11,7 @@ import { SetupNotice } from '../new/SetupNotice'
 const DISMISSED_KEY = 'cryopilot-update-dismissed'
 const POLL_INSTALLING_MS = 1000
 // The Restart button waits for running agents to finish.
-const POLL_READY_MS = 10 * 1000
+const POLL_READY_MS = 3000
 const POLL_MS = 10 * 60 * 1000
 // The server asks the website just after it starts, so a page opened then asks again soon.
 const FIRST_RECHECK_MS = 15 * 1000
@@ -55,10 +55,6 @@ function progressText(update) {
   return `Downloading CryoPilot ${version}.${percent}`
 }
 
-function restartBlockedText(running) {
-  return `CryoPilot ${running === 1 ? 'has 1 agent' : `has ${running} agents`} running. Restart when ${running === 1 ? 'it is' : 'they are'} done, because a restart stops agents.`
-}
-
 /** The one thing to do next: update, follow the progress, or restart. */
 function UpdateAction({ update }) {
   const installUpdate = useApp((state) => state.installUpdate)
@@ -67,7 +63,7 @@ function UpdateAction({ update }) {
   const state = update.install.state
   if (restarting || state === 'ready') {
     return (
-      <Button size="sm" variant="primary" loading={restarting} disabled={update.agents_running > 0} onClick={restartForUpdate}>
+      <Button size="sm" variant="primary" loading={restarting} disabled={Boolean(update.restart_blocker)} onClick={restartForUpdate}>
         Restart
       </Button>
     )
@@ -86,9 +82,7 @@ function statusText(update, restarting) {
   if (state === 'downloading' || state === 'checking') return progressText(update)
   if (state === 'failed') return error
   if (state === 'ready') {
-    return update.agents_running > 0
-      ? `CryoPilot ${version} is installed. ${restartBlockedText(update.agents_running)}`
-      : `CryoPilot ${version} is installed. Restart to use it.`
+    return `CryoPilot ${version} is installed. ${update.restart_blocker || 'Restart to use it.'}`
   }
   return `CryoPilot ${update.latest} is available. You have ${update.current}.`
 }

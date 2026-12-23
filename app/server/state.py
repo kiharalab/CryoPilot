@@ -25,7 +25,7 @@ from .config import (
 )
 from .credentials import Credentials
 from .events import EventBus
-from .processes import ProcessManager
+from .processes import TURN_STATES, ProcessManager
 from .store import AppStore, NotFound
 from .trace import HarnessTraceReader, TraceError
 from ..version import VERSION
@@ -34,7 +34,7 @@ ensure_directories()
 
 store = AppStore(APP_DB_PATH)
 # No agent has survived a server stop, so nothing can still be working or paused.
-store.settle_unfinished_sessions(("starting", "connecting", "initializing", "running", "paused"))
+store.settle_unfinished_sessions(TURN_STATES)
 bus = EventBus()
 trace_reader = HarnessTraceReader(HARNESS_SESSION_DB)
 credentials = Credentials()

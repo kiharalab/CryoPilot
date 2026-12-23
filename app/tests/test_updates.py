@@ -16,7 +16,9 @@ import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -32,8 +34,9 @@ if config.APP_HOME == Path("~/.cryopilot/app").expanduser():
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app import service  # noqa: E402
-from app.server import auth, updates  # noqa: E402
+from app.server import auth, main, updates  # noqa: E402
 from app.server.main import app  # noqa: E402
+from app.server.processes import AgentProcess  # noqa: E402
 from app.server.state import processes  # noqa: E402
 
 BUILD = "abcdef123456"
@@ -496,6 +499,112 @@ def wait_for_install(client):
     raise AssertionError("the install did not finish")
 
 
+def test_restart_counts_only_live_work(client, monkeypatch):
+    def driver(state, *, alive=True, waiting=False):
+        return SimpleNamespace(state=state, alive=alive, message_waiting=waiting)
+
+    drivers = {str(i): driver("idle") for i in range(6)}
+    monkeypatch.setattr(processes, "_processes", drivers)
+    restart = []
+    monkeypatch.setattr(updates, "restart", lambda: restart.append(True))
+
+    assert client.get("/api/update").json()["agents_running"] == 0
+    for state in ("completed", "error", "interrupted", "stopped"):
+        drivers[state] = driver(state)
+    drivers["exited"] = driver("running", alive=False, waiting=True)
+    assert client.get("/api/update").json()["agents_running"] == 0
+    for state in ("starting", "connecting", "initializing", "running"):
+        drivers["0"].state = state
+        view = client.get("/api/update").json()
+        assert view["agents_running"] == 1
+        assert client.post("/api/update/restart").status_code == 409
+
+    drivers["0"].state = "paused"
+    view = client.get("/api/update").json()
+    assert view["agents_running"] == 0
+    assert "paused" in view["restart_blocker"]
+    assert client.post("/api/update/restart").status_code == 409
+    assert not restart
+    drivers["0"].state = "idle"
+    assert client.get("/api/update").json()["restart_blocker"] is None
+    assert client.post("/api/update/restart").status_code == 200
+    assert restart == [True]
+
+
+def test_restart_protects_a_message_until_the_driver_finishes_it(client, monkeypatch, tmp_path):
+    # Hold the driver between acknowledging the message and reporting its status.
+    accepted, idle = threading.Event(), threading.Event()
+
+    def on_event(session_id, event):
+        if event["event"] == "user_turn_accepted":
+            accepted.set()
+        if event.get("state") == "idle":
+            idle.set()
+
+    script = """
+import json, sys
+def emit(**event):
+    print(json.dumps(event), flush=True)
+emit(event='status', state='idle')
+sys.stdin.readline()
+sys.stdin.readline()
+emit(event='user_turn_accepted')
+sys.stdin.readline()
+emit(event='status', state='running')
+emit(event='status', state='idle')
+sys.stdin.readline()
+"""
+    driver = AgentProcess(
+        "session", [sys.executable, "-u", "-c", script], cwd=tmp_path, env={}, on_event=on_event, on_log=lambda *_: None
+    )
+    monkeypatch.setattr(processes, "_processes", {"session": driver})
+    monkeypatch.setattr(updates, "restart", lambda: pytest.fail("interrupted a turn"))
+    try:
+        assert idle.wait(5)
+        idle.clear()
+        processes.send_message("session", "Continue")
+        assert client.get("/api/update").json()["agents_running"] == 1
+        assert client.post("/api/update/restart").status_code == 409
+        driver.send({"op": "accept"})
+        assert accepted.wait(5)
+        assert client.get("/api/update").json()["agents_running"] == 1
+        assert client.post("/api/update/restart").status_code == 409
+        driver.send({"op": "finish"})
+        assert idle.wait(5)
+        assert processes.is_alive("session")
+        assert client.get("/api/update").json()["agents_running"] == 0
+    finally:
+        driver.shutdown(timeout=1)
+
+
+def test_restart_and_starting_a_turn_are_mutually_exclusive(client, monkeypatch):
+    started, release = threading.Event(), threading.Event()
+
+    def hold_request(session_id):
+        started.set()
+        assert release.wait(5)
+        raise main.api_error(404, "No such session")
+
+    monkeypatch.setattr(main, "require_session", hold_request)
+    monkeypatch.setattr(updates, "restart", lambda: setattr(updates, "restart_requested", True))
+    with ThreadPoolExecutor(1) as pool:
+        pending = pool.submit(client.post, "/api/sessions/s/start")
+        try:
+            assert started.wait(5)
+            view = client.get("/api/update").json()
+            assert view["agents_running"] == 0 and "starting a turn" in view["restart_blocker"]
+            assert client.post("/api/update/restart").status_code == 409
+            assert not updates.restart_requested
+        finally:
+            release.set()
+        assert pending.result().status_code == 404
+
+    assert client.post("/api/update/restart").status_code == 200
+    for route in ("sessions/s/start", "sessions/s/messages", "projects/p/sessions/modeling", "projects/p/sessions/reconstruction"):
+        response = client.post(f"/api/{route}", json={})
+        assert response.status_code == 409 and "restarting" in response.json()["message"]
+
+
 def test_the_app_finds_installs_and_restarts(site, installed, monkeypatch, client):
     publish(site)
     monkeypatch.setattr(updates, "RELEASES_URL", f"{site[1]}/releases.json")
@@ -513,12 +622,16 @@ def test_the_app_finds_installs_and_restarts(site, installed, monkeypatch, clien
 
     stopped = threading.Event()
     monkeypatch.setattr(updates, "stop_server", stopped.set)
-    monkeypatch.setattr(processes, "running", lambda: 2)
+    working = SimpleNamespace(alive=True, state="running", message_waiting=False)
+    idle = SimpleNamespace(alive=True, state="idle", message_waiting=False)
+    monkeypatch.setattr(processes, "_processes", {"work": working, "chat": idle})
+    view = client.get("/api/update").json()
+    assert view["agents_running"] == 1 and "1 agent is still working" in view["restart_blocker"]
     answer = client.post("/api/update/restart")
-    assert answer.status_code == 409 and "2 agents still running" in answer.json()["error"]
+    assert answer.status_code == 409 and answer.json()["error"] == view["restart_blocker"]
     assert not updates.restart_requested
 
-    monkeypatch.setattr(processes, "running", lambda: 0)
+    working.state = "idle"
     assert client.post("/api/update/restart").status_code == 200
     assert stopped.wait(5) and updates.restart_requested and updates.new_program() == installed
 

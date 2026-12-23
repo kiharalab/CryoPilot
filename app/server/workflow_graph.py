@@ -1345,8 +1345,7 @@ def session_graph(session: dict[str, Any]) -> dict[str, Any]:
         except Exception as exc:
             sources["code"].update({"ok": False, "warning": f"The transcript could not be read: {exc}"})
 
-    running = bool(processes.status(session["id"]).get("running"))
-    graph = _guarded_graph(jobs, records, tool_calls, running, sources)
+    graph = _guarded_graph(jobs, records, tool_calls, processes.in_turn(session["id"]), sources)
     return {
         "project_uid": bound.project_uid,
         "workspace_uid": bound.workspace_uid,
