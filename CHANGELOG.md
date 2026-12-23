@@ -3,6 +3,12 @@
 What changed in each CryoPilot release. The website and the app show these notes
 as plain text, so write them for the people who use CryoPilot, without Markdown.
 
+## 0.6.4 - 2026-12-23
+
+- The Linux executable now runs both agents directly in the terminal. Use cryopilot reconstruct or cryopilot model. Running cryopilot on its own still opens the web app.
+- Reconstruction and modeling now use the same engine to run tools, track sub-agent calls and save each turn.
+- The web app now reports an error if it cannot save the final reconstruction checkpoint. Previously, it could show the turn as complete.
+
 ## 0.6.3 - 2026-12-19
 
 - Fixed: when the modeling agent changes the level of a map that the viewer already shows, the viewer now shows the new level. Before, the level control kept the old level, and the agent's change was lost.

@@ -146,7 +146,11 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(
         description="Run the CryoPilot web app.",
-        epilog="To run it in the background instead: cryopilot start|stop|restart|status|log|password (add -h to each). To install a newer version: cryopilot update.",
+        epilog=(
+            ("Run an agent in the terminal with cryopilot reconstruct or cryopilot model. " if PACKAGED else "")
+            + "Use cryopilot start|stop|restart|status|log|password to manage the background server. "
+            "Add -h to any command for help. Run cryopilot update to install a newer version."
+        ),
     )
     parser.add_argument("--host", default="127.0.0.1", help="Bind host (default: localhost only).")
     parser.add_argument("--port", type=int, default=int(os.environ.get("CRYOPILOT_APP_PORT", "8790")))

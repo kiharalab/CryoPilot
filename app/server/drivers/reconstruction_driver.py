@@ -18,7 +18,6 @@ CRYOSPARC_PASSWORD, OPENAI_API_KEY) and are never written to the manifest.
 from __future__ import annotations
 
 import argparse
-import copy
 import json
 import os
 import signal
@@ -44,15 +43,7 @@ import harness as H  # noqa: E402
 import llm_client  # noqa: E402
 from cryosparc_repl import connect_cryosparc  # noqa: E402
 from session_store import SessionStore  # noqa: E402
-from startup_cli import (  # noqa: E402
-    EXISTING_PROJECT,
-    build_developer_instruction,
-    build_user_prompt,
-    collect_cryosparc_credentials,
-)
-
-
-SCOPE_BOUND = {"value": False}
+from startup_cli import EXISTING_PROJECT, collect_cryosparc_credentials  # noqa: E402
 
 
 def status(state: str, detail: str = "") -> None:
@@ -91,48 +82,31 @@ def connect(url: str | None, email: str | None):
     return csw, credentials
 
 
-def settle_after_turn(store: SessionStore, session_id: str, state: str, error: str | None = None) -> None:
-    """Persist the checkpoint after a turn without closing the session."""
-
-    safe_error = None if error is None else H.redact_runtime_secrets(H.truncate_middle(str(error), 2000))
-    try:
-        H.reconcile_committed_checkpoint()
-        if state == "completed":
-            H.set_awaiting_continuation(True)
-        H.persist_checkpoint(refresh_jobs=True)
-    except BaseException as checkpoint_error:  # pragma: no cover - defensive
-        message = H.redact_runtime_secrets(
-            f"Checkpoint failed: {H.truncate_middle(str(checkpoint_error), 1200)}"
-        )
-        safe_error = message if safe_error is None else f"{safe_error}; {message}"
-        if state == "completed":
-            state = "error"
-    store.set_status(session_id, state, last_error=safe_error)
-
-
 def run_turn(store: SessionStore, session_id: str, *, prompt=None, developer=None, resume=False) -> None:
     status("running", "Agent is working")
     store.set_status(session_id, "running")
     try:
         H.run_agent(prompt, developer_instructions=developer, resume=resume)
     except KeyboardInterrupt:
-        settle_after_turn(store, session_id, "interrupted", error="Stopped from the web app")
+        H.settle_after_turn(store, session_id, "interrupted", error="Stopped from the web app")
         status("interrupted", "Stopped")
         emitter.emit("turn_end", outcome="interrupted")
         return
     except Exception as exc:
         log(traceback.format_exc())
-        settle_after_turn(store, session_id, "error", error=exc)
+        H.settle_after_turn(store, session_id, "error", error=exc)
         status("error", H.redact_runtime_secrets(H.truncate_middle(str(exc), 800)))
         emitter.emit("turn_end", outcome="error")
         return
-    settle_after_turn(store, session_id, "completed")
-    status("idle", "Waiting for your next message")
-    emitter.emit("turn_end", outcome="completed")
+    outcome = H.settle_after_turn(store, session_id, "completed")
+    if outcome == "error":
+        status("error", store.get_session(session_id).last_error)
+    else:
+        status("idle", "Waiting for your next message")
+    emitter.emit("turn_end", outcome=outcome)
 
 
-def command_loop(store: SessionStore, session_id: str, reader: CommandReader, *, initial_continuation_required: bool) -> None:
-    continuation_required = initial_continuation_required
+def command_loop(store: SessionStore, session_id: str, reader: CommandReader) -> None:
     while True:
         try:
             command = reader.next()
@@ -149,108 +123,61 @@ def command_loop(store: SessionStore, session_id: str, reader: CommandReader, *,
             continue
         emitter.emit("user_turn_accepted")
         H.append_continuation_message(content)
-        continuation_required = False
         run_turn(store, session_id, resume=True)
 
 
-def start_new(args: argparse.Namespace, store: SessionStore, reader: CommandReader) -> str:
+def start_new(args: argparse.Namespace, store: SessionStore):
     manifest = json.loads(Path(args.new).read_text(encoding="utf-8"))
     config = json.loads(Path(args.config).read_text(encoding="utf-8")) if args.config else {}
-
     provider = config.get("provider") or "openai"
     model = config.get("model") or llm_client.DEFAULT_MODELS[provider]
-    reasoning_effort = None if provider == "ollama" else (config.get("reasoning_effort") or H.REASONING_EFFORT)
-    recursion_config = H.configure_recursion_config(
-        {
-            "max_depth": config.get("rlm_max_depth", H.RLM_MAX_DEPTH),
-            "max_calls": config.get("rlm_max_calls", H.RLM_MAX_CALLS),
-            "max_model_turns": config.get("rlm_max_model_turns", H.RLM_MAX_MODEL_TURNS),
-        }
-    )
-    H.configure_model_client(
-        provider,
-        model,
-        None if reasoning_effort is None else {"effort": reasoning_effort},
-    )
+    effort = None if provider == "ollama" else (config.get("reasoning_effort") or H.REASONING_EFFORT)
+    settings = H.configure_new_run(provider, model, effort, {
+        "max_depth": config.get("rlm_max_depth", H.RLM_MAX_DEPTH),
+        "max_calls": config.get("rlm_max_calls", H.RLM_MAX_CALLS),
+        "max_model_turns": config.get("rlm_max_model_turns", H.RLM_MAX_MODEL_TURNS),
+    })
     csw, credentials = connect(config.get("cryosparc_url"), config.get("cryosparc_email"))
-
-    session_id = store.create_session(
-        provider=provider,
-        model=model,
-        reasoning=None if reasoning_effort is None else {"effort": reasoning_effort},
-        compact_config=H.compact_configuration(),
-        recursion_config=recursion_config,
-        cryosparc_url=credentials["url"],
-        cryosparc_email=credentials["email"],
-        manifest=manifest,
-        status="initializing",
-    )
+    session_id = H.create_session(store, settings, credentials, manifest)
     emitter.emit("session", harness_session_id=session_id)
     H.configure_session_runtime(store, session_id)
-    H.configure_recursion_config(recursion_config)
+    H.configure_recursion_config(settings["recursion_config"])
     H.register_sensitive_value(credentials["password"])
     if manifest["dataset"]["kind"] == EXISTING_PROJECT:
         status("initializing", f"Opening CryoSPARC project {manifest['project']['project_uid']} and creating a workspace")
     else:
         status("initializing", "Creating the CryoSPARC project and workspace")
-    bound_manifest = H.ensure_session_scope(csw, store, session_id)
-    SCOPE_BOUND["value"] = True
-    emitter.emit(
-        "scope",
-        project_uid=bound_manifest["project"]["project_uid"],
-        workspace_uid=bound_manifest["project"]["workspace_uid"],
-    )
-    developer = f"{H.INSTRUCTIONS}\n\n{build_developer_instruction(bound_manifest)}"
-    prompt = build_user_prompt(bound_manifest, H.earlier_session_notes(store, bound_manifest, session_id))
-    run_turn(store, session_id, prompt=prompt, developer=developer)
-    command_loop(store, session_id, reader, initial_continuation_required=True)
-    return session_id
+    return session_id, csw
 
 
-def start_resume(args: argparse.Namespace, store: SessionStore, reader: CommandReader) -> str:
+def start_resume(args: argparse.Namespace, store: SessionStore):
     snapshot = store.load_snapshot(args.resume)
     session = snapshot.session
-    session_id = session.id
-    emitter.emit("session", harness_session_id=session_id)
-    H.configure_session_runtime(store, session_id)
-    H.restore_session_memory(snapshot)
-    H.continuation_required(session)
-    H.restore_compact_configuration(session.compact_config)
-    H.configure_recursion_config(session.recursion_config)
-    H.configure_model_client(session.provider, session.model, session.reasoning)
+    emitter.emit("session", harness_session_id=session.id)
+    H.restore_session(store, snapshot)
     csw, _credentials = connect(session.cryosparc_url, session.cryosparc_email)
     status("initializing", "Re-binding the CryoSPARC project and workspace")
+    return session.id, csw
+
+
+def run_session(args: argparse.Namespace, store: SessionStore, reader: CommandReader) -> str:
+    session_id, csw = start_resume(args, store) if args.resume else start_new(args, store)
     manifest = H.ensure_session_scope(csw, store, session_id)
-    SCOPE_BOUND["value"] = True
     emitter.emit(
         "scope",
         project_uid=manifest["project"]["project_uid"],
         workspace_uid=manifest["project"]["workspace_uid"],
     )
-    recovered = H.recover_interrupted_recursive_calls(store, session_id)
-    snapshot = store.load_snapshot(session_id)
-    H.python_globals["session_context"] = copy.deepcopy(manifest)
-
-    if snapshot.active_messages:
-        H.snapshot_workspace_jobs()
-        pending_calls = H.unmatched_function_calls(H.agent_memory["active_messages"])
-        if pending_calls:
-            H.append_resume_messages(H.interrupted_tool_outputs(pending_calls))
-        H.append_resume_messages(
-            [H.build_resume_note(snapshot.session, H.session_runtime["durable_state"], recovered)]
-        )
-        if H.continuation_required(snapshot.session):
-            status("idle", "Session restored. Send a message to continue.")
-            command_loop(store, session_id, reader, initial_continuation_required=True)
-        else:
-            store.set_status(session_id, "running")
-            run_turn(store, session_id, resume=True)
-            command_loop(store, session_id, reader, initial_continuation_required=True)
+    mode = H.prepare_resume(store, session_id, manifest) if args.resume else "new"
+    if mode == "wait":
+        status("idle", "Session restored. Send a message to continue.")
+    elif mode == "resume":
+        store.set_status(session_id, "running")
+        run_turn(store, session_id, resume=True)
     else:
-        developer = f"{H.INSTRUCTIONS}\n\n{build_developer_instruction(manifest)}"
-        prompt = build_user_prompt(manifest, H.earlier_session_notes(store, manifest, session_id))
+        prompt, developer = H.initial_prompts(store, session_id, manifest)
         run_turn(store, session_id, prompt=prompt, developer=developer)
-        command_loop(store, session_id, reader, initial_continuation_required=True)
+    command_loop(store, session_id, reader)
     return session_id
 
 
@@ -273,10 +200,7 @@ def main() -> int:
     store = SessionStore(args.session_db)
     session_id = None
     try:
-        if args.resume:
-            session_id = start_resume(args, store, reader)
-        else:
-            session_id = start_new(args, store, reader)
+        session_id = run_session(args, store, reader)
         status("stopped", "Driver exited")
         return 0
     except KeyboardInterrupt:
@@ -285,7 +209,7 @@ def main() -> int:
     except Exception as exc:
         log(traceback.format_exc())
         message = H.redact_runtime_secrets(H.truncate_middle(str(exc), 1200))
-        if session_id is not None and SCOPE_BOUND["value"]:
+        if session_id is not None:
             try:
                 store.set_status(session_id, "error", last_error=message)
             except Exception:

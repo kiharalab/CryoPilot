@@ -499,6 +499,54 @@ class RecursiveHarnessTests(unittest.TestCase):
         self.assertFalse(root_result["ok"])
         self.assertIn("max_model_turns=1", root_result["traceback"])
 
+    def test_child_context_retry_charges_each_request_and_never_replays_tools(self):
+        self.activate(max_model_turns=3)
+        harness.CONTEXT_COMPACTION_ENABLED = True
+        harness.CONTEXT_WINDOW = 1_000_000
+        harness.python_globals["task"] = [
+            {"role": "user", "content": "preserve this task"},
+            *[{"role": "assistant", "content": str(i) * 3000} for i in range(8)],
+        ]
+        client, _ = self.run_root([
+            tool_response(function_call("delegate", "run_code", {"code": "answer = rlm(task)"})),
+            RuntimeError("context_length_exceeded"),
+            final_response(json.dumps(harness.empty_compaction_summary())),
+            final_response("child answer"),
+            final_response("finished"),
+        ])
+
+        (child,) = self.store.list_recursive_calls(self.session_id)
+        turns = self.store.list_recursive_model_turns(child.id)
+        self.assertEqual([(turn.purpose, turn.status) for turn in turns], [
+            ("agent", "failed"), ("compaction", "completed"), ("agent", "completed"),
+        ])
+        retry = client.responses.calls[3]["input"]
+        self.assertEqual(retry[1]["content"], "preserve this task")
+        self.assertTrue(harness.is_compaction_summary_message(retry[2]))
+        self.assertEqual(harness.python_globals["answer"], "child answer")
+        self.assertTrue(self.root_tool_output()["ok"])
+
+    def test_root_context_retry_stops_after_a_second_overflow(self):
+        self.activate()
+        harness.CONTEXT_COMPACTION_ENABLED = True
+        harness.CONTEXT_WINDOW = 1_000_000
+        tools = [
+            tool_response(function_call(str(i), "run_code", {"code": "print('x' * 3000)"}))
+            for i in range(5)
+        ]
+        second = RuntimeError("context_length_exceeded again")
+        with self.assertRaises(RuntimeError) as failure:
+            self.run_root([
+                *tools, RuntimeError("context_length_exceeded"),
+                final_response(json.dumps(harness.empty_compaction_summary())), second,
+            ])
+        self.assertIs(failure.exception, second)
+        self.assertEqual(len(harness.client.responses.calls), len(tools) + 3)
+        snapshot = self.store.load_snapshot(self.session_id)
+        self.assertEqual(len(snapshot.compactions), 1)
+        self.assertEqual(snapshot.active_messages, harness.agent_memory["active_messages"])
+        self.assertEqual(harness.unmatched_function_calls(snapshot.full_history), [])
+
     def test_forced_child_compaction_keeps_audit_items_and_replaces_only_active_middle(self):
         self.activate(max_model_turns=2)
         harness.CONTEXT_COMPACTION_ENABLED = True

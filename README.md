@@ -38,10 +38,14 @@ You can use both agents from a local web application or from the terminal.
 
 | Path | What it holds |
 | --- | --- |
-| [`reconstruction_agent/harness.py`](./reconstruction_agent/harness.py) | The reconstruction agent: model loop, context compaction, checkpoints, and command-line entry point. |
+| [`reconstruction_agent/agent_engine.py`](./reconstruction_agent/agent_engine.py) | The single model and tool loop for both agents and their recursive calls. It reserves child turns, retries context overflow, commits each tool result with its attachments, and records the outcome. |
+| [`reconstruction_agent/harness.py`](./reconstruction_agent/harness.py) | Reconstruction tools, CryoSPARC workspace binding, session recovery, and the command-line entry point. |
+| [`modeling_agent/modeling_harness.py`](./modeling_agent/modeling_harness.py) | Modeling tools, the persistent Python workspace, cancellation, and progress events. |
+| [`reconstruction_agent/agent_context.py`](./reconstruction_agent/agent_context.py) | Both agents select messages and saved IDs together and validate summaries against their own schemas. |
+| [`reconstruction_agent/agent_transcript.py`](./reconstruction_agent/agent_transcript.py) | Redaction, tool definitions, image attachments, and recovery of unfinished calls. |
 | [`reconstruction_agent/cryosparc_repl.py`](./reconstruction_agent/cryosparc_repl.py) | The persistent Python session and CryoSPARC helper functions that the reconstruction agent works in. |
-| [`reconstruction_agent/llm_client.py`](./reconstruction_agent/llm_client.py) | The model clients for the OpenAI, Anthropic, and Gemini APIs that the reconstruction agent calls. |
-| [`reconstruction_agent/session_store.py`](./reconstruction_agent/session_store.py) | SQLite storage for reconstruction sessions, so that a run can be stopped and resumed. |
+| [`reconstruction_agent/llm_client.py`](./reconstruction_agent/llm_client.py) | The model clients both agents use for OpenAI, Anthropic, Gemini, and Ollama. |
+| [`reconstruction_agent/session_store.py`](./reconstruction_agent/session_store.py) | SQLite storage for both agents' transcripts, checkpoints, and sub-agent traces. |
 | [`reconstruction_agent/startup_cli.py`](./reconstruction_agent/startup_cli.py) | Terminal prompts that collect the dataset description for a new reconstruction session. |
 | [`reconstruction_agent/guides/`](./reconstruction_agent/guides) | The cryo-EM processing guides that the reconstruction agent searches: the general guide and the experimental self-evolution summary. |
 | [`reconstruction_agent/tests/`](./reconstruction_agent/tests) | Unit tests for the reconstruction agent. |
@@ -123,6 +127,8 @@ curl -fsSL https://cryopilot.vercel.app/install.sh | sh
 The installer asks where to keep the program (`~/.local/share/cryopilot/` by default), where to put the `cryopilot` command (`~/.local/bin`), where the first start unpacks it (`~/.cache/cryopilot/`), and whether to add the command's folder to your PATH. Press Enter to keep each default. It then downloads the binary from kiharalab.org and checks its SHA-256. To install with the defaults and no questions, run `curl -fsSL https://cryopilot.vercel.app/install.sh | sh -s -- --yes`. Open a new terminal and start it with `cryopilot`. You can also download `cryopilot-<version>-linux-x86_64` from <https://cryopilot.vercel.app>, then run `chmod +x` on it and start it directly.
 
 The binary is one file that contains both agents, the web application, the DAQ model, VESPER with the NVIDIA CUDA libraries it uses, and ripgrep. It does not need Python or Node.js. Install PyMOL, ChimeraX with the QScore bundle, Phenix, and Rosetta separately for modeling. The first start unpacks the program (about 1.3 GB) into `~/.cache/cryopilot/`, which takes 10 to 30 seconds; later starts begin at once. Set `CRYOPILOT_CACHE` to unpack it elsewhere.
+
+Run `cryopilot reconstruct --help` or `cryopilot model --help` to use either agent directly in the terminal. The packaged modeling command keeps its files in `~/.cryopilot/modeling/` unless you set `MODELING_AGENT_SANDBOX`. Both commands support `--session-db` and `--resume`.
 
 ## Option 2: from source
 

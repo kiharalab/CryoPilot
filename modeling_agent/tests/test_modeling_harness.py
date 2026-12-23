@@ -166,6 +166,36 @@ class CompactionTests(Case):
         self.assertEqual(compaction.reason, "context_window_error")
         self.assertIn(MH.COMPACTION_SUMMARY_PREFIX, self.last_input(client))
 
+    def test_context_error_is_preserved_if_the_summary_does_not_save_tokens(self):
+        overflow = RuntimeError("context_length_exceeded")
+        harness, client = self.harness(
+            run_code("a", "pass"), run_code("b", "pass"), run_code("c", "pass"), overflow,
+        )
+        result = harness.run_turn("Go.")
+
+        self.assertIs(result.error, overflow)
+        self.assertEqual(len(client.responses.calls), 4)
+        (record,) = self.store.list_compactions(self.session_id)
+        self.assertGreaterEqual(record.metrics["after_tokens_estimate"], record.metrics["before_tokens_estimate"])
+
+    def test_anthropic_compaction_preserves_trace_and_matches_retained_ids(self):
+        harness, client = self.harness()
+        client.provider = "anthropic"
+        for i in range(4):
+            client.add(with_reasoning(run_code(str(i), "print(1)"), f"thought {i}"), final(f"answer {i}"))
+            self.assertEqual(harness.run_turn(f"request {i}").outcome, "completed")
+        prior = dict(zip(harness.active_item_ids, copy.deepcopy(harness.active_messages)))
+        self.assertTrue(harness._compact_root(force=True))
+
+        snapshot = self.store.load_snapshot(self.session_id)
+        self.assertEqual(snapshot.active_messages, harness.active_messages)
+        self.assertEqual(sum(item.get("type") == "reasoning" for item in snapshot.full_history), 4)
+        self.assertFalse(any(item.get("type") == "reasoning" for item in snapshot.active_messages))
+        self.assertEqual(MH.unmatched_function_calls(snapshot.active_messages), [])
+        for item_id, message in zip(snapshot.checkpoint.active_item_ids, snapshot.active_messages, strict=True):
+            if item_id != harness.last_summary_item_id:
+                self.assertEqual(message, prior[item_id])
+
     def test_state_survives_compaction_and_child_bundles(self):
         harness, client = self.harness(
             run_code("c0", "submit()"), final("one"),

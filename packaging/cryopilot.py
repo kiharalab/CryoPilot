@@ -12,6 +12,7 @@ into a cache folder on first start and then runs it (packaging/launcher.sh).
 The programs shipped with it (ripgrep) are added to the end of PATH.
 
     cryopilot [--port 8790] [--host 127.0.0.1] [--no-open]
+    cryopilot reconstruct|model [options]
     cryopilot start|stop|restart|status|log|password|update
 """
 
@@ -100,6 +101,18 @@ def main() -> int:
         if cuda.is_dir():
             os.environ["VESPER_CUDA_LIB_DIR"] = str(cuda)
     argv = sys.argv[1:]
+    if argv and argv[0] in {"reconstruct", "model"}:
+        sys.argv = [f"cryopilot {argv[0]}", *argv[1:]]
+        if argv[0] == "reconstruct":
+            import harness
+
+            return harness.main()
+        # tools.ROOT is set at import time. Keep terminal data out of the unpack cache.
+        if not os.environ.get("MODELING_AGENT_SANDBOX"):
+            os.environ["MODELING_AGENT_SANDBOX"] = str(Path.home() / ".cryopilot" / "modeling")
+        import modeller
+
+        return modeller.main()
     if argv and Path(argv[0]).name in SCRIPTS:
         sys.argv = argv
         return SCRIPTS[Path(argv[0]).name]()

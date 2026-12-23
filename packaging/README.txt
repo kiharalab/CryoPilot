@@ -34,6 +34,17 @@ The token in the link keeps other users of the machine out of your sessions.
 A new token is made each time the server starts; set CRYOPILOT_TOKEN to keep
 the same link.
 
+Run an agent in the terminal
+----------------------------
+
+    cryopilot reconstruct --help
+    cryopilot model --help
+
+The modeling command stores its workspaces and sessions under
+~/.cryopilot/modeling/ by default. Set MODELING_AGENT_SANDBOX to use a
+different folder. Reconstruction sessions use ~/.cryopilot/sessions.sqlite3
+by default. Both commands accept --session-db and --resume.
+
 Use it from your laptop when CryoPilot runs on a remote Linux machine
 ---------------------------------------------------------------------
 
