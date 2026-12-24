@@ -6,8 +6,8 @@ context compaction, and the app's trace view all read that format. Each client
 here takes a request in that shape and returns a response whose ``output`` holds
 items in that shape, so the rest of the harness does not depend on the provider.
 
-- ``OpenAIResponsesClient``: the OpenAI Responses API, or a Responses-compatible
-  server such as Ollama.
+- ``OpenAIResponsesClient``: the OpenAI Responses API.
+- ``OllamaClient``: a local Ollama server through its native chat API.
 - ``AnthropicMessagesClient``: Claude models through the Anthropic Messages API.
 - ``GeminiGenerateContentClient``: Gemini models through the Gemini API.
 """
@@ -29,13 +29,14 @@ import httpx
 from openai import OpenAI
 from PIL import Image
 
+import ollama_client
+
 
 PROVIDERS = ("openai", "anthropic", "gemini", "ollama")
 # The environment variable that holds each provider's API key. Ollama needs none.
 API_KEY_NAMES = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY"}
-OLLAMA_BASE_URL = "http://localhost:11434/v1/"
-OLLAMA_API_KEY = "ollama"
-OLLAMA_MODEL = "gemma4:12b-mlx"
+OLLAMA_BASE_URL = "http://127.0.0.1:11434"
+OLLAMA_MODEL = ollama_client.DEFAULT_MODEL
 # GPT-6 and GPT-5.6 models read an image at its full size in 32 px patches,
 # and reject an image of more than 30,000 patches instead of shrinking it.
 OPENAI_IMAGE_PATCH = 32
@@ -200,6 +201,8 @@ def provider_for_model(model):
     """The provider that serves a model name: Claude models run on Anthropic, Gemini models on Google."""
 
     name = str(model or "")
+    if name.startswith(ollama_client.PREFIX):
+        return "ollama"
     if name.startswith("claude-"):
         return "anthropic"
     if name.startswith("gemini-"):
@@ -213,9 +216,7 @@ def connect(provider, reasoning_effort=None, trace=None):
     if provider == "openai":
         return OpenAIResponsesClient(OpenAI(), reasoning_effort=reasoning_effort)
     if provider == "ollama":
-        return OpenAIResponsesClient(
-            OpenAI(base_url=OLLAMA_BASE_URL, api_key=OLLAMA_API_KEY), native=False
-        )
+        return ollama_client.OllamaClient()
     if provider == "anthropic":
         return AnthropicMessagesClient(
             anthropic.Anthropic(max_retries=ANTHROPIC_MAX_RETRIES),
@@ -327,8 +328,8 @@ def image_patches(width, height):
 class OpenAIResponsesClient:
     """The OpenAI Responses API.
 
-    With ``native=False`` it talks to a Responses-compatible server such as
-    Ollama, which takes no reasoning settings, structured output, or OpenAI's
+    With ``native=False`` it talks to a Responses-compatible server
+    which takes no reasoning settings, structured output, or OpenAI's
     stateless replay options. For OpenAI, images over the patch limit are
     shrunk until they fit, because the API rejects them.
     """

@@ -11,6 +11,7 @@ import { Button, Details, InlineError, Segmented, Switch } from '../../component
 import { BrandMark } from '../../layout/Brand'
 import { GuidePicker } from '../settings/GuidePicker'
 import { ToolchainStatus } from '../settings/ToolchainStatus'
+import { LocalModelsSection } from '../settings/LocalModelsSection'
 import { LicenseStep } from './License'
 import { SetupPage, StepFooter, StepLayout } from './SetupPage'
 import {
@@ -32,7 +33,7 @@ import {
 
 const STEPS = [
   { id: 'license', label: 'License' },
-  { id: 'api_key', label: 'API key' },
+  { id: 'api_key', label: 'Model' },
   { id: 'cryosparc', label: 'CryoSPARC' },
   { id: 'cryozeta', label: 'CryoZeta' },
   { id: 'guide', label: 'Guide' },
@@ -196,7 +197,7 @@ const KEY_PROVIDERS = {
 /** The provider to show first: the default models' one, unless only another has a key. */
 function initialKeyService(setup) {
   const first = modelService(setup?.defaults?.reconstruction_model)
-  if (setup?.[first]?.configured) return first
+  if (first === 'ollama' || setup?.[first]?.configured) return first
   return KEY_SERVICES.find((service) => setup?.[service]?.configured) || first
 }
 
@@ -204,6 +205,21 @@ function initialKeyService(setup) {
 function ApiKeyStep({ credentialProps }) {
   const setup = useApp((state) => state.setup)
   const [service, setService] = useState(() => initialKeyService(setup))
+  const chooser = (
+    <Segmented ariaLabel="Model provider" value={service} onChange={setService}
+      options={[...KEY_SERVICES.map((value) => ({ value, label: SERVICE_NAMES[value] })), { value: 'ollama', label: 'Local' }]} />
+  )
+  if (service === 'ollama') {
+    const { onBack, onDone } = credentialProps(service)
+    const ready = ['reconstruction_model', 'modeling_model'].every((key) => modelService(setup?.defaults?.[key]) === 'ollama')
+    return (
+      <StepLayout title="Choose a model" description="Choose “Set default” on an installed model to use it for both agents."
+        footer={<StepFooter onBack={onBack} onPrimary={onDone} disabled={!ready} />}>
+        {chooser}
+        <LocalModelsSection onboarding />
+      </StepLayout>
+    )
+  }
   const provider = KEY_PROVIDERS[service]
   const changes = defaultModelsFor(service, setup?.defaults)
   return (
@@ -211,18 +227,11 @@ function ApiKeyStep({ credentialProps }) {
       // Each provider has its own form.
       key={service}
       {...credentialProps(service)}
-      title="Choose an API key"
+      title="Choose a model"
       description={provider.description}
       details={provider.details}
       settings={Object.keys(changes).length ? { defaults: changes } : null}
-      chooser={
-        <Segmented
-          ariaLabel="API key provider"
-          value={service}
-          onChange={setService}
-          options={KEY_SERVICES.map((value) => ({ value, label: SERVICE_NAMES[value] }))}
-        />
-      }
+      chooser={chooser}
       footnote={
         <>
           Create a key at{' '}

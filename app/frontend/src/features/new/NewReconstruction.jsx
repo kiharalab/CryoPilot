@@ -311,7 +311,7 @@ export function NewReconstruction() {
   const cryosparcProjects = useCryosparcProjects(continuing && cryosparcReady)
   // The chosen model's API key: Claude models run on Anthropic, Gemini models on Google.
   const keyService = modelService(model)
-  const keyReady = Boolean(setup?.[keyService]?.configured)
+  const keyReady = keyService === 'ollama' || Boolean(setup?.[keyService]?.configured)
   const ready = platformReady && cryosparcReady && keyReady
   // Shown above the composer, so the reason it cannot send stays in view while the cards scroll.
   const missingSetup = []

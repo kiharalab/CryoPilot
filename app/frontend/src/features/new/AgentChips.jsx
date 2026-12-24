@@ -8,6 +8,7 @@ import { pluralize } from '../../lib/format'
 import { useApp } from '../../store/app'
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui'
 import { fallbackEffort, supportsEffort } from '../setup/services'
+import { modelLabel } from '../settings/localModels'
 import { groupModels, initialModel, pickerModels } from '../settings/myModels'
 
 export const EFFORTS = [
@@ -102,6 +103,7 @@ export function ModelChip({ model, effort, onModelChange, onEffortChange, effort
   const myModels = useApp((state) => state.setup?.my_models)
   const openSettings = useApp((state) => state.openSettings)
   const groups = groupModels(pickerModels(myModels, model))
+  const local = model?.startsWith('ollama/')
   const customLabel = 'Another model name'
 
   // A model that does not accept the chosen effort starts at the nearest one it does.
@@ -126,9 +128,9 @@ export function ModelChip({ model, effort, onModelChange, onEffortChange, effort
       }}
     >
       <PopoverTrigger asChild>
-        <ToolbarChip disabled={disabled} aria-label={`Model ${model}, ${effortLabel(effort)} reasoning effort`}>
-          <span className="truncate font-medium text-fg">{model}</span>
-          <span className="shrink-0">{effortLabel(effort)}</span>
+        <ToolbarChip disabled={disabled} aria-label={local ? `Local model ${modelLabel(model)}` : `Model ${model}, ${effortLabel(effort)} reasoning effort`}>
+          <span className="truncate font-medium text-fg">{modelLabel(model)}</span>
+          {!local && <span className="shrink-0">{effortLabel(effort)}</span>}
         </ToolbarChip>
       </PopoverTrigger>
       <PopoverContent
@@ -163,7 +165,7 @@ export function ModelChip({ model, effort, onModelChange, onEffortChange, effort
                 <ChoiceHeader>{group.label}</ChoiceHeader>
                 {group.models.map((name) => (
                   <Choice key={name} selected={name === model} onSelect={() => chooseModel(name)}>
-                    <span className="block truncate font-mono text-[12.5px]">{name}</span>
+                    <span title={name} className={cx('block truncate', group.service !== 'ollama' && 'font-mono text-[12.5px]')}>{modelLabel(name)}</span>
                   </Choice>
                 ))}
               </div>
@@ -188,7 +190,11 @@ export function ModelChip({ model, effort, onModelChange, onEffortChange, effort
           </div>
         </div>
         <div className="mx-1 my-1 h-px bg-line" />
-        <div role="menu" aria-label="Reasoning effort">
+        <button type="button" data-choice className="w-full rounded-md px-2 py-1.5 text-left text-sm text-muted hover:bg-subtle hover:text-fg"
+          onClick={() => { setOpen(false); openSettings('ollama') }}>
+          Manage local models
+        </button>
+        {!local && <div role="menu" aria-label="Reasoning effort">
           <ChoiceHeader>Reasoning effort</ChoiceHeader>
           {efforts.map((option) => (
             <Choice
@@ -200,7 +206,7 @@ export function ModelChip({ model, effort, onModelChange, onEffortChange, effort
               {option.label}
             </Choice>
           ))}
-        </div>
+        </div>}
       </PopoverContent>
     </Popover>
   )

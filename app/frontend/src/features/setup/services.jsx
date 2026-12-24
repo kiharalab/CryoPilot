@@ -32,7 +32,7 @@ const KEY_PLACEHOLDERS = { openai: 'sk-...', anthropic: 'sk-ant-...', gemini: 'G
 
 /** The services whose API keys the default models run on. */
 export function defaultModelServices(defaults) {
-  return [...new Set([modelService(defaults?.reconstruction_model), modelService(defaults?.modeling_model)])]
+  return [...new Set([modelService(defaults?.reconstruction_model), modelService(defaults?.modeling_model)])].filter(isKeyService)
 }
 
 /**

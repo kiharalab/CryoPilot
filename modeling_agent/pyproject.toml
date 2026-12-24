@@ -14,6 +14,7 @@ dependencies = [
   "onnxruntime-gpu[cuda,cudnn]>=1.22; sys_platform == 'linux'",
   "openai>=2.0.0",
   "pillow>=11",
+  "pydantic>=2,<3",
   "requests>=2.32",
   "scipy>=1.13",
 ]

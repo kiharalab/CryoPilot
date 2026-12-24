@@ -120,14 +120,17 @@ def compact_configuration() -> dict:
                 compact_model=COMPACT_MODEL, max_output_tokens=COMPACT_MAX_TOKENS, reasoning_effort=COMPACT_REASONING_EFFORT)
 
 def new_session(store, *, model: str, provider: str, reasoning_effort: str | None,
-                root: Path, workspace: Path) -> str:
+                root: Path, workspace: Path, client=None) -> str:
     """Save the configured budgets as hard ceilings for this session."""
     reasoning = None if provider == "ollama" else {"summary": REASONING_SUMMARY}
     if reasoning and reasoning_effort:
         reasoning["effort"] = str(reasoning_effort)
     manifest = dict(agent="modeling", root=str(Path(root).resolve()), workspace=str(Path(workspace).resolve()))
+    compact = compact_configuration()
+    if provider == "ollama" and hasattr(client, "compaction"):
+        compact.update(client.compaction())
     return store.create_session(provider=provider, model=model, reasoning=reasoning, manifest=manifest,
-                                compact_config=compact_configuration(), recursion_config=asdict(Limits.from_environment()),
+                                compact_config=compact, recursion_config=asdict(Limits.from_environment()),
                                 status="initializing")
 
 def scrub_environment(environ=None) -> dict[str, str]:
@@ -400,6 +403,8 @@ class ModelingHarness(AgentEngine):
         self.reasoning = copy.deepcopy(session.reasoning) if isinstance(session.reasoning, dict) else None
         self.limits = limits if limits is not None else Limits(**session.recursion_config)
         compact = dict(session.compact_config or {})
+        if session.provider == "ollama" and hasattr(client, "compaction"):
+            compact.update(client.compaction())
         self.compaction_enabled = bool(compact.get("enabled", CONTEXT_COMPACTION_ENABLED))
         self.context_window = int(context_window or compact.get("context_window") or CONTEXT_WINDOW)
         self.compaction_threshold = float(compact.get("threshold", CONTEXT_COMPACTION_THRESHOLD))

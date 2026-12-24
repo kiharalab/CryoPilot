@@ -62,7 +62,7 @@ separated; `--host 0.0.0.0` turns the host check off.
 
 ### First run and sign-in
 
-The first time, the app walks through six steps: the license agreement, an OpenAI, Anthropic, or Gemini API key, CryoSPARC
+First-run setup covers the license, a hosted API key or local model, CryoSPARC
 (URL, email, and password), the CryoZeta account on the Kihara Lab EM server, the processing guide, and
 a check of the programs the modeling agent needs. On a computer that is not Linux the CryoSPARC step can
 be skipped, because the reconstruction agent runs only on the computer where CryoSPARC is installed.
@@ -73,6 +73,23 @@ own before the workspace.
 Both agents start on the provider chosen in that step: GPT-5.5 with OpenAI, `claude-sonnet-5-5` with
 Anthropic, `gemini-4-neon` with Google Gemini. To use another provider's models as well, add its key in
 **Settings > Accounts**.
+
+For local inference, install [Ollama](https://ollama.com/download) on the computer running CryoPilot.
+Choose **Local** during setup or open **Settings > Local models**. Connect to an existing server
+on port 11434 or let CryoPilot manage a separate server on 11435. Managed mode uses the
+`ollama` executable on PATH or `CRYOPILOT_OLLAMA_BIN`. Choose GPUs before starting it.
+Leave them unselected for automatic placement. Host GPU restrictions take precedence.
+The optional model directory must already exist on the host and support memory mapping.
+Leave it blank to use `OLLAMA_MODELS` or the Ollama default.
+
+In **Discover**, choose a Muse Glimmer, Gemma or Qwen variant, or enter a tool-capable
+Ollama tag. **Installed → Test** verifies a tool call without executing generated code.
+Use **Add to picker** to make a model available and **Set default** to use it for both agents.
+In **Runtime**, choose a GPU and context length. Keep output tokens
+below the context length. A larger window needs more memory. To run either CLI against
+a running server, use `--model ollama/gemma4:31b`. For a custom port or context, set
+`CRYOPILOT_OLLAMA='{"port":11435,"context":49152}'` in the CLI environment.
+Local inference needs no hosted model key. Downloads and external tools still use their own services.
 
 URLs, emails, and user names are saved in the app database. Passwords and the API keys stay in the
 server's memory, unless you turn on **Remember passwords on this computer**. They are then written to

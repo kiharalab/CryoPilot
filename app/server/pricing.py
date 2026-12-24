@@ -116,7 +116,7 @@ def price_for(model: str | None) -> Price | None:
 def is_free(model: str | None, provider: str | None = None) -> bool:
     """A model on this computer (Ollama) costs nothing per token."""
 
-    return provider == "ollama"
+    return provider == "ollama" or str(model or "").startswith("ollama/")
 
 
 def estimate(model: str | None, record: dict[str, Any], provider: str | None = None) -> float | None:

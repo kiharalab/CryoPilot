@@ -96,9 +96,14 @@ def _plain_number(value: Any) -> str:
 # ------------------------------------------------------------------- shared
 def _usage_section(session: dict[str, Any]) -> tuple[list[str], dict[str, Any]]:
     usage = usage_view(session)
-    lines = ["## Cost", ""]
+    lines = ["## Token usage" if usage["local"] else "## Cost", ""]
     if not usage["requests"]:
         lines.append("This session has no recorded usage. It ran before CryoPilot recorded model usage, or it has made no model request yet.")
+        return lines, usage
+    if usage["local"]:
+        rows = [[row["model"], f"{row['requests']:,}", f"{row['input_tokens']:,}", f"{row['output_tokens']:,}"]
+                for row in usage["models"]]
+        lines.append(_table(["Model", "Requests", "Input tokens", "Output tokens"], rows))
         return lines, usage
     rows = [
         [
@@ -349,8 +354,8 @@ def _reconstruction_report(session: dict[str, Any]) -> dict[str, Any]:
             pass
     manifest = config.get("manifest") or harness.get("manifest") or {}
     model = harness.get("model") or (config.get("agent") or {}).get("model")
-    effort = (harness.get("reasoning") or {}).get("effort") or (config.get("agent") or {}).get("reasoning_effort")
     usage_lines, usage = _usage_section(session)
+    effort = None if usage["local"] else (harness.get("reasoning") or {}).get("effort") or (config.get("agent") or {}).get("reasoning_effort")
 
     lines = _header(session, "Reconstruction")
     if manifest.get("user_goal"):
@@ -789,7 +794,8 @@ def _modeling_report(session: dict[str, Any]) -> dict[str, Any]:
     else:
         lines.append("This session has no validation results.")
 
-    methods = modeling_methods(runs, validation, daq, {"model": config.get("model"), "effort": config.get("reasoning_effort")}) if runs else ""
+    effort = None if usage["local"] else config.get("reasoning_effort")
+    methods = modeling_methods(runs, validation, daq, {"model": config.get("model"), "effort": effort}) if runs else ""
     if methods:
         lines += ["", "## Draft Methods", "", methods]
 
@@ -815,7 +821,7 @@ def _modeling_report(session: dict[str, Any]) -> dict[str, Any]:
 
     software_rows = [
         ["CryoPilot", VERSION],
-        ["Model", f"{config.get('model') or 'not recorded'}" + (f", {config.get('reasoning_effort')} reasoning effort" if config.get("reasoning_effort") else "")],
+        ["Model", f"{config.get('model') or 'not recorded'}" + (f", {effort} reasoning effort" if effort else "")],
         *_software_versions(runs),
     ]
     lines += ["", "## Software", "", _table(["Item", "Version"], software_rows)]

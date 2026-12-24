@@ -66,7 +66,7 @@ export function ReconstructionSection() {
       <SettingsGroup title="Defaults" description="New reconstruction sessions start with these." details="You can change both when you start a session.">
         <SettingsRow
           title="Model"
-          description="Any OpenAI model, or a Claude or Gemini model with that provider's API key."
+          description="Choose a hosted model or add Ollama models in Local models."
           htmlFor="settings-reconstruction-model"
           error={errors.reconstruction_model}
         >
@@ -143,7 +143,7 @@ export function ModelingSection() {
   return (
     <>
       <SettingsGroup title="Defaults" description="New modeling sessions start with these." details="You can change the model and effort when you start a session.">
-        <SettingsRow title="Model" description="Any OpenAI model, or a Claude or Gemini model with that provider's API key." htmlFor="settings-modeling-model" error={errors.modeling_model}>
+        <SettingsRow title="Model" description="Choose a hosted model or add Ollama models in Local models." htmlFor="settings-modeling-model" error={errors.modeling_model}>
           <ModelInput
             id="settings-modeling-model"
             className="w-56"

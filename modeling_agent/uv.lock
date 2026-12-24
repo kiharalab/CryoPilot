@@ -338,6 +338,7 @@ dependencies = [
     { name = "onnxruntime-gpu", version = "1.31.0", source = { registry = "https://pypi.org/simple" }, extra = ["cuda", "cudnn"], marker = "python_full_version >= '3.11' and sys_platform == 'linux'" },
     { name = "openai" },
     { name = "pillow" },
+    { name = "pydantic" },
     { name = "requests" },
     { name = "scipy", version = "1.15.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
@@ -356,6 +357,7 @@ requires-dist = [
     { name = "onnxruntime-gpu", extras = ["cuda", "cudnn"], marker = "sys_platform == 'linux'", specifier = ">=1.22" },
     { name = "openai", specifier = ">=2.0.0" },
     { name = "pillow", specifier = ">=11" },
+    { name = "pydantic", specifier = ">=2,<3" },
     { name = "requests", specifier = ">=2.32" },
     { name = "scipy", specifier = ">=1.13" },
 ]

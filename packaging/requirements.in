@@ -4,6 +4,7 @@
 openai>=2.0.0
 anthropic>=2.3
 httpx>=0.28
+pydantic>=2,<3
 cryosparc-tools>=5.0,<5.1
 numpy>=1.26
 scipy>=1.13

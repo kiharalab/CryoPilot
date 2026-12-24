@@ -18,9 +18,9 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
 from . import attachments, auth, files as file_roots, guides, modeling_toolchain
-from . import routes_cryosparc, routes_daq, routes_files, routes_report, routes_setup, routes_terminal, routes_workbench
+from . import routes_cryosparc, routes_daq, routes_files, routes_ollama, routes_report, routes_setup, routes_terminal, routes_workbench
 from .config import FRONTEND_DIST
-from .manifests import ManifestError, build_agent_config, build_manifest, compose_modeling_request, provider_for_model
+from .manifests import ManifestError, build_agent_config, build_manifest, compose_modeling_request, ollama_client, provider_for_model
 from .state import (
     RECONSTRUCTION_SUPPORTED,
     REASONING_EFFORTS,
@@ -31,6 +31,7 @@ from .state import (
     defaults,
     driver_env,
     experimental_settings,
+    local_model,
     parse_spending_limit,
     processes,
     processing_guide,
@@ -52,6 +53,7 @@ app = FastAPI(title="CryoPilot", docs_url=None, redoc_url=None)
 app.add_middleware(auth.AccessTokenMiddleware)
 app.include_router(auth.router)
 app.include_router(routes_setup.router)
+app.include_router(routes_ollama.router)
 app.include_router(routes_cryosparc.router)
 app.include_router(routes_files.router)
 app.include_router(routes_daq.router)
@@ -67,6 +69,7 @@ ALLOW_RECONSTRUCTION = RECONSTRUCTION_SUPPORTED
 @app.on_event("shutdown")
 def _shutdown() -> None:
     processes.stop_all()
+    routes_ollama.shutdown()
     routes_terminal.shutdown()
     store.close()
 
@@ -169,7 +172,7 @@ async def create_reconstruction_session(project_id: str, request: Request) -> di
             "manifest": manifest,
             "agent": agent_config,
             "processing_guide": guide,
-            "spending_limit_usd": defaults()["spending_limit_usd"],
+            "spending_limit_usd": None if agent_config["provider"] == "ollama" else defaults()["spending_limit_usd"],
             # A session keeps the experimental features it started with, so a resumed run behaves the same.
             "experimental": experimental,
         }
@@ -196,7 +199,10 @@ async def create_reconstruction_session(project_id: str, request: Request) -> di
                 cwd=session_dir,
                 manifest_path=manifest_path,
                 config_path=config_path,
-                env=driver_env("reconstruction", guide=guide, web_tools=experimental, relion=config.get("relion")),
+                env=driver_env(
+                    "reconstruction", provider=agent_config["provider"], guide=guide,
+                    web_tools=experimental, relion=config.get("relion"),
+                ),
             )
         except Exception as exc:
             _start_failed(session["id"], exc)
@@ -254,6 +260,11 @@ async def import_reconstruction_session(project_id: str, request: Request) -> di
 def _modeling_options(body: dict[str, Any]) -> tuple[str, str, int]:
     saved = defaults()
     model = str(body.get("model") or saved["modeling_model"]).strip()
+    if provider_for_model(model) == "ollama":
+        try:
+            ollama_client.local_name(model)
+        except ValueError as exc:
+            raise api_error(422, str(exc)) from exc
     effort = str(body.get("reasoning_effort") or saved["modeling_effort"]).strip().lower()
     if effort not in REASONING_EFFORTS:
         raise api_error(422, "Unknown reasoning effort", errors={"reasoning_effort": "Choose a valid effort"})
@@ -285,7 +296,8 @@ async def create_modeling_session(project_id: str, request: Request) -> dict[str
     project = require_project(project_id)
     body = await request.json()
     model, effort, max_turns = _modeling_options(body)
-    require_model_key(provider_for_model(model))
+    provider = provider_for_model(model)
+    require_model_key(provider)
     file_roots.ensure_project_dirs(project["slug"])
     workspace_relative = file_roots.modeling_workspace_relative(project["slug"])
     try:
@@ -309,7 +321,7 @@ async def create_modeling_session(project_id: str, request: Request) -> dict[str
                 "max_turns": max_turns,
                 "workspace": workspace_relative,
                 "attachments": body.get("attachments") or [],
-                "spending_limit_usd": defaults()["spending_limit_usd"],
+                "spending_limit_usd": None if provider == "ollama" else defaults()["spending_limit_usd"],
             },
             status="starting",
         )
@@ -320,7 +332,7 @@ async def create_modeling_session(project_id: str, request: Request) -> dict[str
                 model=model,
                 effort=effort,
                 max_turns=max_turns,
-                env=driver_env("modeling"),
+                env=driver_env("modeling", provider=provider),
             )
             _send_modeling_message(session["id"], request_text)
         except Exception as exc:
@@ -344,6 +356,8 @@ async def update_session(session_id: str, request: Request) -> dict[str, Any]:
     if "title" in body:
         updates["title"] = str(body["title"]).strip() or session["title"]
     if "spending_limit_usd" in body:
+        if local_model(session):
+            raise api_error(422, "Spending limits apply only to hosted models.")
         try:
             limit = parse_spending_limit(body["spending_limit_usd"])
         except ValueError as exc:
@@ -393,8 +407,18 @@ def _reconstruction_provider(session: dict[str, Any]) -> str | None:
     return provider or ((session.get("config") or {}).get("agent") or {}).get("provider")
 
 
+def _driver_ready(session_id: str) -> bool:
+    if not processes.is_alive(session_id):
+        return False
+    # A waiting agent can outlive its managed Ollama server.
+    local = getattr(processes.get(session_id), "ollama", None)
+    if local:
+        routes_ollama.driver_settings(local)
+    return True
+
+
 def _ensure_reconstruction_process(session: dict[str, Any]) -> None:
-    if processes.is_alive(session["id"]):
+    if _driver_ready(session["id"]):
         return
     harness_id = session.get("harness_session_id")
     if not harness_id:
@@ -404,7 +428,8 @@ def _ensure_reconstruction_process(session: dict[str, Any]) -> None:
     settings = cryosparc_settings()
     if not settings["email"] or not settings["password_set"]:
         raise api_error(400, "Sign in to CryoSPARC in Settings before resuming.", setup="cryosparc")
-    require_model_key(_reconstruction_provider(session))
+    provider = _reconstruction_provider(session)
+    require_model_key(provider)
     project = store.get_project(session["project_id"])
     dirs = file_roots.ensure_project_dirs(project["slug"])
     session_dir = Path(dirs["reconstruction"]) / session["id"]
@@ -423,7 +448,7 @@ def _ensure_reconstruction_process(session: dict[str, Any]) -> None:
             cwd=session_dir,
             resume_harness_id=harness_id,
             env=driver_env(
-                "reconstruction", guide=guide, web_tools=bool(config.get("experimental")), relion=config.get("relion")
+                "reconstruction", provider=provider, guide=guide, web_tools=bool(config.get("experimental")), relion=config.get("relion")
             ),
         )
     except Exception as exc:
@@ -438,7 +463,7 @@ def _ensure_modeling_process(session: dict[str, Any]) -> None:
     at once start one driver."""
 
     with processes.modeling_start_lock:
-        if processes.is_alive(session["id"]):
+        if _driver_ready(session["id"]):
             return
         session = store.get_session(session["id"]) or session
         require_not_view_only(session)
@@ -456,7 +481,7 @@ def _ensure_modeling_process(session: dict[str, Any]) -> None:
                 effort=config.get("reasoning_effort") or saved["modeling_effort"],
                 max_turns=int(config.get("max_turns") or saved["modeling_max_turns"]),
                 resume_harness_id=session.get("harness_session_id") or None,
-                env=driver_env("modeling"),
+                env=driver_env("modeling", provider=provider_for_model(model)),
             )
         except Exception as exc:
             _start_failed(session["id"], exc)

@@ -32,6 +32,7 @@ LogCallback = Callable[[str, str, str], None]
 # are dropped from the inherited environment first, so a value cleared in
 # Settings stays cleared and each agent gets only its own accounts.
 MANAGED_ENV = (
+    "CRYOPILOT_OLLAMA",
     *ENVIRONMENT_NAMES.values(),
     "CRYOSPARC_BASE_URL",
     "CRYOSPARC_EMAIL",
@@ -78,6 +79,8 @@ class AgentProcess:
     ) -> None:
         self.session_id = session_id
         self.command = command
+        self.ollama = (env or {}).get("CRYOPILOT_OLLAMA")
+        self.local_speed: dict[str, Any] = {}
         self.state = "starting"
         self.detail = ""
         self.started_at = time.time()
@@ -130,6 +133,11 @@ class AgentProcess:
                 self._on_log(self.session_id, "stdout", raw)
                 continue
             if not isinstance(event, dict):
+                continue
+            if event.get("event") == "local_speed":
+                # Ephemeral per-request samples never enter the transcript or usage ledger.
+                self.local_speed = {"tokens_per_second": event.get("tokens_per_second"),
+                                    "generating": bool(event.get("generating"))}
                 continue
             if event.get("event") == "user_turn_accepted":
                 # The driver can take time to prepare the turn before its next status.
@@ -266,6 +274,10 @@ class ProcessManager:
     def in_turn(self, session_id: str) -> bool:
         process = self.get(session_id)
         return process is not None and _driver_state(process) in TURN_STATES
+
+    def local_busy(self) -> bool:
+        with self._lock:
+            return any(getattr(p, "ollama", None) and _driver_state(p) in TURN_STATES for p in self._processes.values())
 
     def turn_counts(self) -> tuple[int, int]:
         """Count working and paused agents from the same observation of each driver."""

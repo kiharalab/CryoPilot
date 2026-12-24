@@ -284,7 +284,7 @@ export function SpendingSection() {
       <SettingsGroup>
         <SettingsRow
           title="Spending limit per session"
-          description="New sessions start with this limit. Leave it empty for no limit."
+          description="Applies to new sessions using hosted models. Leave it empty for no limit."
           details={
             <>
               <p>A session pauses before its next model request once it reaches the limit, and you can raise it there.</p>

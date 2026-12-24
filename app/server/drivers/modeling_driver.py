@@ -165,7 +165,7 @@ def open_new(args, store: SessionStore, gate: RunGate):
     workspace = resolve_workspace(root, args.workspace)
     secrets = modeling_harness.scrub_environment()
     session_id = modeling_harness.new_session(
-        store, model=args.model, provider=provider, reasoning_effort=effort, root=root, workspace=workspace
+        store, model=args.model, provider=provider, reasoning_effort=effort, root=root, workspace=workspace, client=client
     )
     emitter.emit("session", harness_session_id=session_id)
     return build_harness(client, args.model, store, session_id, root, workspace, secrets, gate)
@@ -191,6 +191,8 @@ def open_resumed(args, store: SessionStore, gate: RunGate):
 
 
 def build_harness(client, model, store, session_id, root, workspace, secrets, gate):
+    if getattr(client, "provider", None) == "ollama":
+        client.on_progress = emitter.local_speed
     SECRET_VALUES.extend(value for value in secrets.values() if value)
     status("initializing", "Preparing the modeling functions")
     return modeling_harness.ModelingHarness(

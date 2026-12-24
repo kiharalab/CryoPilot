@@ -12,6 +12,7 @@ import { Button, IconButton, Tip } from '../../components/ui'
 import { AttachMenu, attachmentChip } from '../attachments/AttachMenu'
 import { effortLabel } from '../new/AgentChips'
 import { SpendingControl } from './SpendingControl'
+import { LocalModelStats } from './LocalModelStats'
 
 /** The button that fixes a missing credential, by the service the server names in `err.setup`. */
 export const SETUP_ACTIONS = {
@@ -135,9 +136,10 @@ export const ChatComposer = forwardRef(function ChatComposer(
   }
 
   const { model, effort } = modelChoice(session)
+  const local = session.usage?.local || model?.startsWith('ollama/')
 
   return (
-    <div className="w-full">
+    <div className="@container w-full">
       {error ? (
         <div className="mb-2 flex items-start gap-2.5 rounded-xl border border-line bg-elevated px-3.5 py-2.5 shadow-popover">
           <CircleAlert size={15} strokeWidth={1.75} className="mt-0.5 shrink-0 text-danger" />
@@ -169,11 +171,13 @@ export const ChatComposer = forwardRef(function ChatComposer(
         onRemoveAttachment={modeling ? removeAttachment : undefined}
         placeholder={placeholderFor(session.kind, { active, paused, alive, resumable, reconstructionSupported })}
         toolbarLeft={modeling ? <AttachMenu projectId={session.project_id} onAttach={addAttachment} disabled={busy} /> : null}
-        toolbarRight={
+        toolbarRight={local ? (
+          <LocalModelStats key={session.id} session={session} model={model} active={active} />
+        ) : (
           <>
             <SpendingControl session={session} open={spendingOpen} onOpenChange={setSpendingOpen} />
             {model || effort ? (
-              <Tip label="Model and reasoning effort for this session">
+              <Tip label={effort ? 'Model and reasoning effort for this session' : 'Model for this session'}>
                 <span className={cx('mr-1 inline-flex min-w-0 select-none items-center gap-1.5 text-xs text-faint', !modeling && 'pl-2')}>
                   {model ? <span className="truncate">{model}</span> : null}
                   {effort ? <span className="shrink-0">{effortLabel(effort)}</span> : null}
@@ -181,7 +185,7 @@ export const ChatComposer = forwardRef(function ChatComposer(
               </Tip>
             ) : null}
           </>
-        }
+        )}
       />
     </div>
   )

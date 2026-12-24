@@ -187,6 +187,20 @@ def test_usage_adds_up_per_model_and_reaches_the_session_view(project):
     assert view["over_limit"] is False
 
 
+def test_local_runs_report_tokens_without_charges_or_spending_limits(project, client):
+    model = "ollama/muse-glimmer-1.5:latest"
+    session = modeling_session(project, model=model, reasoning_effort="high", spending_limit_usd=5)
+    state.on_driver_event(session["id"], usage_event(model=model, output=700))
+    built = report.build_report(session)
+    assert built["usage"]["local"] and built["usage"]["limit_usd"] is None
+    assert "## Token usage" in built["markdown"] and "700" in built["markdown"]
+    for label in ("## Cost", "$0.00", "Estimated total", "reasoning effort"):
+        assert label not in built["markdown"]
+    assert client.patch(f"/api/sessions/{session['id']}", json={"spending_limit_usd": 4}).status_code == 422
+    session["config"] = {"agent": {"provider": "ollama", "model": "gemma4:31b"}}
+    assert state.usage_view(session)["local"]
+
+
 def test_reaching_the_limit_pauses_the_agent_and_raising_it_resumes(project, client, monkeypatch):
     session = modeling_session(project, spending_limit_usd=5.0)
     sent = []

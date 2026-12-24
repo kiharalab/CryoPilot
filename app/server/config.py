@@ -50,7 +50,6 @@ DEFAULT_REASONING_EFFORT = os.environ.get(
     "OPENAI_REASONING_EFFORT", os.environ.get("REASONING_EFFORT", "xhigh")
 )
 DEFAULT_MODELING_MODEL = os.environ.get("MODELING_MODEL", "gpt-5.5")
-OLLAMA_MODEL = "gemma4:12b-mlx"
 
 
 def ensure_directories() -> None:

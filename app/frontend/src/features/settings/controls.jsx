@@ -9,6 +9,7 @@ import { useApp } from '../../store/app'
 import { Details, Input, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Segmented } from '../../components/ui'
 import { EFFORTS } from '../new/AgentChips'
 import { supportsEffort } from '../setup/services'
+import { modelLabel } from './localModels'
 import { groupModels, pickerModels } from './myModels'
 
 /** Saves a settings change and puts the new setup in the store. Throws after toasting on failure. */
@@ -169,7 +170,7 @@ export function ModelInput({ id, value, onCommit, invalid, className }) {
               <MenuLabel>{group.label}</MenuLabel>
               {group.models.map((model) => (
                 <MenuItem key={model} checked={model === value} onSelect={() => pick(model)}>
-                  <span className="font-mono text-[12.5px]">{model}</span>
+                  <span title={model} className={cx('truncate', group.service !== 'ollama' && 'font-mono text-[12.5px]')}>{modelLabel(model)}</span>
                 </MenuItem>
               ))}
             </Fragment>
@@ -187,6 +188,7 @@ export function ModelInput({ id, value, onCommit, invalid, className }) {
  * both agents accept. Levels that `model` does not accept are disabled.
  */
 export function EffortPicker({ value, onChange, options = EFFORTS, model, ariaLabel = 'Reasoning effort' }) {
+  if (model?.startsWith('ollama/')) return <span className="text-sm text-muted">Set thinking in Local models.</span>
   const choices = options.map((option) => ({ ...option, disabled: !supportsEffort(model, option.value) }))
   return <Segmented value={value} onChange={onChange} options={choices} size="sm" ariaLabel={ariaLabel} />
 }

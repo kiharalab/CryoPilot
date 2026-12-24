@@ -4,6 +4,7 @@
 
 /** The providers in the order the app lists them, with the names shown for them. */
 export const PROVIDERS = [
+  { service: 'ollama', label: 'Local · Ollama', aliases: 'local gemma qwen' },
   { service: 'openai', label: 'OpenAI', keyName: 'OpenAI', aliases: 'gpt chatgpt' },
   { service: 'anthropic', label: 'Anthropic', keyName: 'Anthropic', aliases: 'claude' },
   { service: 'gemini', label: 'Google', keyName: 'Gemini', aliases: 'gemini google' },
@@ -12,6 +13,7 @@ export const PROVIDERS = [
 /** The service whose API key runs a model: Claude models run on Anthropic, Gemini models on Google. */
 export function modelService(model) {
   const name = String(model || '')
+  if (name.startsWith('ollama/')) return 'ollama'
   if (name.startsWith('claude-')) return 'anthropic'
   if (name.startsWith('gemini-')) return 'gemini'
   return 'openai'

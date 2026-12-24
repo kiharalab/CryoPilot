@@ -267,7 +267,7 @@ def open_harness(args, store: SessionStore, trace: TerminalTrace):
     client = llm_client.connect(provider, reasoning_effort=effort)
     secrets = modeling_harness.scrub_environment()
     session_id = args.resume or modeling_harness.new_session(
-        store, model=model, provider=provider, reasoning_effort=effort, root=root, workspace=workspace
+        store, model=model, provider=provider, reasoning_effort=effort, root=root, workspace=workspace, client=client
     )
     harness = modeling_harness.ModelingHarness(
         client=client, model=model, store=store, session_id=session_id, root=root, workspace=workspace,

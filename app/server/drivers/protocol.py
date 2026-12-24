@@ -58,6 +58,9 @@ class Emitter:
             self._stream.write(line + "\n")
             self._stream.flush()
 
+    def local_speed(self, rate: float | None, generating: bool) -> None:
+        self.emit("local_speed", tokens_per_second=rate, generating=generating)
+
 
 def redirect_stdout_to_stderr() -> None:
     sys.stdout = sys.stderr

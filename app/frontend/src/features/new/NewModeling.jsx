@@ -144,7 +144,7 @@ export function NewModeling({ initialAttachments }) {
 
   // The chosen model's API key: Claude models run on Anthropic, Gemini models on Google.
   const keyService = modelService(model)
-  const keyReady = Boolean(setup?.[keyService]?.configured)
+  const keyReady = keyService === 'ollama' || Boolean(setup?.[keyService]?.configured)
   // Signed in to the EM server, or a working CryoZeta installation on this computer.
   const cryozetaReady = Boolean(setup?.cryozeta?.ready)
   const cryozetaMode = setup?.cryozeta?.mode

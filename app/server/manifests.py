@@ -16,7 +16,7 @@ from .config import RECONSTRUCTION_AGENT_ROOT
 if str(RECONSTRUCTION_AGENT_ROOT) not in sys.path:
     sys.path.insert(0, str(RECONSTRUCTION_AGENT_ROOT))
 
-from llm_client import PROVIDERS, provider_for_model  # noqa: E402
+from llm_client import PROVIDERS, ollama_client, provider_for_model  # noqa: E402
 from startup_cli import (  # noqa: E402
     DATASET_KINDS,
     EXISTING_PROJECT,
@@ -216,9 +216,18 @@ def build_agent_config(form: dict[str, Any]) -> dict[str, Any]:
     errors: dict[str, str] = {}
     model = _text(form.get("model")).strip()
     provider = _text(form.get("provider")).strip().lower() or provider_for_model(model)
+    if provider_for_model(model) == "ollama":
+        provider = "ollama"
+    if provider == "ollama" and model:
+        try:
+            ollama_client.local_name(model)
+        except ValueError as exc:
+            errors["model"] = str(exc)
     if provider not in PROVIDERS:
         errors["provider"] = "Choose openai, anthropic, gemini, or ollama"
     reasoning_effort = _text(form.get("reasoning_effort")).strip().lower() or None
+    if provider == "ollama":
+        reasoning_effort = None
     if reasoning_effort and reasoning_effort not in {"none", "minimal", "low", "medium", "high", "xhigh"}:
         errors["reasoning_effort"] = "Unknown reasoning effort"
     config: dict[str, Any] = {"provider": provider}

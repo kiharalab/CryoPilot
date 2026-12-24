@@ -8,6 +8,7 @@ import { cx } from '../../lib/cx'
 import { pluralize } from '../../lib/format'
 import { useApp } from '../../store/app'
 import { Button, IconButton, Input } from '../../components/ui'
+import { localMatches, modelLabel } from './localModels'
 import { PROVIDERS, addModels, groupModels, providerInfo, searchCatalogue } from './myModels'
 import { SettingsGroup, useSaveSettings } from './controls'
 
@@ -15,6 +16,9 @@ import { SettingsGroup, useSaveSettings } from './controls'
 function KeyStatus({ service }) {
   const configured = useApp((state) => Boolean(state.setup?.[service]?.configured))
   const setSettingsSection = useApp((state) => state.setSettingsSection)
+  if (service === 'ollama') {
+    return <button type="button" className="text-xs text-accent-text hover:underline" onClick={() => setSettingsSection('ollama')}>Manage local models</button>
+  }
   const name = providerInfo(service).keyName
   return (
     <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted">
@@ -54,7 +58,7 @@ function MyModelsList({ models, onRemove, busy }) {
           <GroupHeader service={group.service} label={group.label} className={index > 0 && 'border-t border-line'} />
           {group.models.map((model) => (
             <div key={model} role="listitem" className="flex h-10 items-center justify-between gap-3 border-t border-line pl-3.5 pr-1.5">
-              <span className="min-w-0 truncate font-mono text-[12.5px] text-fg">{model}</span>
+              <span title={model} className={cx('min-w-0 truncate text-sm text-fg', group.service !== 'ollama' && 'font-mono text-[12.5px]')}>{modelLabel(model)}</span>
               <IconButton icon={X} label={`Remove ${model}`} size="sm" iconSize={14} disabled={busy} onClick={() => onRemove(model)} />
             </div>
           ))}
@@ -82,6 +86,8 @@ function CheckBox({ checked, disabled }) {
 /** Every supported model, searchable; models not yet in My models can be selected. */
 function Catalogue({ catalogue, mine, selected, onToggle }) {
   const [query, setQuery] = useState('')
+  const setSection = useApp((state) => state.setSettingsSection)
+  const local = query.trim() ? localMatches(query) : []
   const results = searchCatalogue(catalogue, query)
   const groups = PROVIDERS.map((provider) => ({ ...provider, entries: results.filter((entry) => entry.provider === provider.service) })).filter(
     (group) => group.entries.length,
@@ -102,6 +108,12 @@ function Catalogue({ catalogue, mine, selected, onToggle }) {
         />
       </div>
       <div className="mt-2 max-h-[300px] overflow-y-auto rounded-xl border border-line" role="group" aria-label="Supported models">
+        {local.length > 0 && (
+          <button type="button" className="block w-full px-3.5 py-3 text-left text-sm hover:bg-hover" onClick={() => setSection('ollama')}>
+            <span className="font-medium text-accent-text">Browse local models</span>
+            <span className="mt-1 block text-xs text-muted">{local.map(({ name }) => name).join(' · ')}</span>
+          </button>
+        )}
         {groups.length ? (
           groups.map((group, index) => (
             <div key={group.service}>
@@ -127,7 +139,7 @@ function Catalogue({ catalogue, mine, selected, onToggle }) {
               })}
             </div>
           ))
-        ) : (
+        ) : !local.length && (
           <p className="px-4 py-6 text-center text-sm text-muted">No models match “{query.trim()}”.</p>
         )}
       </div>
@@ -167,7 +179,7 @@ export function MyModelsSection() {
       <SettingsGroup>
         <MyModelsList models={mine} busy={busy} onRemove={(model) => saveList(mine.filter((entry) => entry !== model))} />
       </SettingsGroup>
-      <SettingsGroup title="Add models" description="Every model CryoPilot supports. Select models, then add them.">
+      <SettingsGroup title="Add models" description="Search by name or provider. Download local models in Discover.">
         <Catalogue catalogue={catalogue} mine={mine} selected={selected} onToggle={toggle} />
         <div className="mt-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-1 text-sm text-muted">

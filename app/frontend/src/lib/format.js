@@ -12,6 +12,8 @@ export function formatBytes(bytes) {
   return `${value >= 100 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`
 }
 
+export const gib = (bytes) => `${(bytes / 2 ** 30).toFixed(1)} GiB`
+
 /** GPU memory, which nvidia-smi reports in megabytes. */
 export function gigabytes(megabytes) {
   return `${Math.round(megabytes / 1024)} GB`

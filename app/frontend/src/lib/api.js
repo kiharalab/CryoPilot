@@ -73,6 +73,10 @@ export const api = {
   //   modeling_model, modeling_effort, modeling_max_turns}, modeling_tools,
   //   experimental:{enabled}, relion:{enabled, setup, workdir, gpus:[n]}}
   setup: () => request('/api/setup'),
+  ollama: () => request('/api/ollama'),
+  ollamaMetrics: (id, signal) => request(`/api/ollama/metrics/${encodeURIComponent(id)}`, { signal }),
+  saveOllama: (body) => request('/api/ollama', { method: 'PUT', body }),
+  ollamaAction: (action, model = '') => request(`/api/ollama/${action}?model=${encodeURIComponent(model)}`, { method: 'POST' }),
   // Update payload: {current, latest, size, releases:[{version, date, notes}], new_releases, blocker,
   //   agents_running, restart_blocker, install:{state:'idle'|'downloading'|'checking'|'ready'|'failed', version, done, total, error},
   //   checks_off, checked_at (Unix seconds of the last answer from the website, or null)}

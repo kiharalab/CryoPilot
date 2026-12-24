@@ -35,7 +35,7 @@ export function StepLayout({ title, description, details, children, footer }) {
   )
 }
 
-export function StepFooter({ onBack, onSkip, skipLabel = 'Skip for now', primaryLabel = 'Continue', onPrimary, busy = false, primaryType = 'button' }) {
+export function StepFooter({ onBack, onSkip, skipLabel = 'Skip for now', primaryLabel = 'Continue', onPrimary, busy = false, primaryType = 'button', disabled = false }) {
   return (
     <>
       {onBack ? (
@@ -49,7 +49,7 @@ export function StepFooter({ onBack, onSkip, skipLabel = 'Skip for now', primary
           {skipLabel}
         </Button>
       ) : null}
-      <Button type={primaryType} variant="primary" loading={busy} onClick={primaryType === 'submit' ? undefined : onPrimary}>
+      <Button type={primaryType} disabled={disabled} variant="primary" loading={busy} onClick={primaryType === 'submit' ? undefined : onPrimary}>
         {primaryLabel}
       </Button>
     </>

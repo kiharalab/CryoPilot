@@ -125,7 +125,7 @@ function Bottom() {
   const setTab = useApp((state) => state.setBottomTab)
   const toggleBottom = useApp((state) => state.toggleBottom)
   return (
-    <section id="terminal-panel" inert={!open} className="flex h-full min-h-0 flex-col bg-canvas" aria-label="Terminal and logs" aria-hidden={!open} inert={!open}>
+    <section id="terminal-panel" className="flex h-full min-h-0 flex-col bg-canvas" aria-label="Terminal and logs" aria-hidden={!open} inert={!open}>
       <TabStrip
         label="Terminal and logs"
         tabs={[

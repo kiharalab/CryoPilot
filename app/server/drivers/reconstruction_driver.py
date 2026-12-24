@@ -162,6 +162,8 @@ def start_resume(args: argparse.Namespace, store: SessionStore):
 
 def run_session(args: argparse.Namespace, store: SessionStore, reader: CommandReader) -> str:
     session_id, csw = start_resume(args, store) if args.resume else start_new(args, store)
+    if getattr(H.client, "provider", None) == "ollama":
+        H.client.on_progress = emitter.local_speed
     manifest = H.ensure_session_scope(csw, store, session_id)
     emitter.emit(
         "scope",
@@ -182,7 +184,6 @@ def run_session(args: argparse.Namespace, store: SessionStore, reader: CommandRe
 
 
 def report_usage(record: dict) -> None:
-    # An Ollama model runs on this computer, through the OpenAI client.
     provider = "ollama" if getattr(H.client, "native", True) is False else getattr(H.client, "provider", None)
     emitter.emit("usage", provider=provider, **record)
 

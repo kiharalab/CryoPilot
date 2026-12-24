@@ -19,8 +19,8 @@ Several copies can start at the same time; one unpacks and the others wait.
 
 The server prints an access link (http://127.0.0.1:8790/?token=... by
 default) and tries to open it in a browser tab. The first time, CryoPilot asks
-you to accept its license, then asks for an OpenAI, Anthropic, or Gemini API key, your
-CryoSPARC and CryoZeta accounts, and the processing guide for the reconstruction agent.
+you to accept its license, choose a local or hosted model, configure your
+CryoSPARC and CryoZeta accounts and choose a processing guide for reconstruction.
 
 Options:
     --port N      Use another port (also CRYOPILOT_APP_PORT). Each user on a
@@ -107,8 +107,14 @@ CRYOPILOT_NO_UPDATE_CHECK=1 before you start CryoPilot.
 Credentials
 -----------
 
-- API key: one from OpenAI, Anthropic, or Google (Gemini) is required. Choose
-  the provider and enter the key when CryoPilot asks, or export OPENAI_API_KEY,
+- For a local model, install Ollama on the CryoPilot host. Choose Local in
+  setup or open Settings > Local models. Connect to Ollama or start a managed
+  server, then choose a model in Discover. In Installed, test the model and set
+  it as the default. To use an existing Ollama server on port 11434 from either
+  CLI, pass --model ollama/qwen3.5:4b after downloading that model. Local
+  inference needs no API key. External tools still use their own services.
+- For a hosted model, choose OpenAI, Anthropic or Google (Gemini) and enter
+  its API key when CryoPilot asks, or export OPENAI_API_KEY,
   ANTHROPIC_API_KEY, or GEMINI_API_KEY before you start CryoPilot. To use more
   than one provider, add the other keys in Settings > Accounts.
 - CryoSPARC: enter the URL, email, and password when CryoPilot asks, or later
@@ -132,7 +138,8 @@ which only your user account can read.
 Cost, alerts, and reports
 -------------------------
 
-The message box shows what a session has cost so far, estimated from the
+Local sessions show generation speed and memory use. For hosted models,
+the message box shows what a session has cost so far, estimated from the
 providers' list prices. Settings > Spending sets a limit for new sessions, and
 you can change it for one session from the cost figure. A session that reaches
 its limit pauses before its next model request; raise the limit to continue.

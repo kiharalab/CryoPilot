@@ -61,7 +61,15 @@ test('added models join the end in catalogue order without repeats', () => {
   ])
 })
 
-test('Claude models run on Anthropic, Gemini models on Google, the rest on OpenAI', () => {
+test('local models keep their tags, group together and work as defaults', () => {
+  const mine = ['ollama/qwen4:latest', 'ollama/gemma4:31b']
+  assert.equal(modelService(mine[0]), 'ollama')
+  assert.deepEqual(groupModels(mine), [{ service: 'ollama', label: 'Local · Ollama', models: mine }])
+  assert.equal(initialModel(mine[1], mine), mine[1])
+  assert.deepEqual(pickerModels([], mine[0]), [mine[0]])
+})
+
+test('hosted models keep their providers', () => {
   assert.equal(modelService('claude-opus-5-5'), 'anthropic')
   assert.equal(modelService('gemini-4-neon'), 'gemini')
   assert.equal(modelService('gpt-5.5'), 'openai')

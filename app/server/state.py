@@ -261,13 +261,17 @@ def cryozeta_credentials() -> tuple[str, str, str]:
 
 
 def driver_env(
-    agent: str, *, guide: str | None = None, web_tools: bool = False, relion: dict[str, Any] | None = None
+    agent: str, *, provider: str | None = None, guide: str | None = None, web_tools: bool = False, relion: dict[str, Any] | None = None
 ) -> dict[str, str]:
     """Environment handed to an agent process: the API keys and the account
     that agent uses (CryoSPARC for reconstruction, CryoZeta for modeling).
     ``relion`` is a session's own RELION setting. Empty values are not exported."""
 
-    env = {"OPENAI_API_KEY": openai_key(), "ANTHROPIC_API_KEY": anthropic_key(), "GEMINI_API_KEY": gemini_key()}
+    if provider == "ollama":
+        from .routes_ollama import driver_settings
+        env = {"CRYOPILOT_OLLAMA": driver_settings()}
+    else:
+        env = {"OPENAI_API_KEY": openai_key(), "ANTHROPIC_API_KEY": anthropic_key(), "GEMINI_API_KEY": gemini_key()}
     if agent == "reconstruction":
         cryosparc = cryosparc_settings()
         env.update(
@@ -330,14 +334,32 @@ def parse_spending_limit(value: Any) -> float | None:
     return round(limit, 2)
 
 
+def local_model(session: dict[str, Any]) -> str | None:
+    """Resolve both agents, including reconstruction sessions attached from the CLI."""
+    config = session.get("config") or {}
+    agent = config.get("agent") or config
+    if config.get("imported") and not agent.get("model") and session.get("harness_session_id"):
+        try:
+            agent = trace_reader.session(session["harness_session_id"])
+        except TraceError:
+            return None
+    model = agent.get("model")
+    if pricing.is_free(model, agent.get("provider")):
+        from .manifests import ollama_client
+        return model or ollama_client.DEFAULT_MODEL
+    return None
+
+
 def usage_view(session: dict[str, Any]) -> dict[str, Any]:
     """What a session has used so far, its estimated cost, and its spending limit."""
 
     rows = store.session_usage(session["id"])
     cost = sum(row["cost_usd"] for row in rows)
     unpriced = [row["model"] for row in rows if row["unpriced_requests"]]
-    limit = (session.get("config") or {}).get("spending_limit_usd")
+    local = local_model(session) is not None
+    limit = None if local else (session.get("config") or {}).get("spending_limit_usd")
     return {
+        "local": local,
         "requests": sum(row["requests"] for row in rows),
         "input_tokens": sum(row["input_tokens"] for row in rows),
         "cached_tokens": sum(row["cached_tokens"] for row in rows),

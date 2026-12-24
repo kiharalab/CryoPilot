@@ -954,6 +954,8 @@ def configure_model_client(provider, model, reasoning=None):
         effort = str(reasoning).strip()
     client = llm_client.connect(provider, reasoning_effort=effort or None, trace=trace_tool)
     MODEL = model
+    if provider == "ollama" and hasattr(client, "compaction"):
+        restore_compact_configuration(client.compaction())
 
 def restore_compact_configuration(config):
     global CONTEXT_COMPACTION_ENABLED, CONTEXT_WINDOW
@@ -1279,7 +1281,7 @@ def main(argv=None):
         else:
             model = args.model or (OLLAMA_MODEL if args.ollama else MODEL)
             provider = "ollama" if args.ollama else llm_client.provider_for_model(model)
-            effort = None if args.ollama else (args.reasoning_effort or REASONING_EFFORT)
+            effort = None if provider == "ollama" else (args.reasoning_effort or REASONING_EFFORT)
             settings = configure_new_run(provider, model, effort, overrides)
             url = args.cryosparc_url or os.environ.get("CRYOSPARC_BASE_URL")
             email = args.cryosparc_email or os.environ.get("CRYOSPARC_EMAIL")

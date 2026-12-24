@@ -3,6 +3,13 @@
 What changed in each CryoPilot release. The website and the app show these notes
 as plain text, so write them for the people who use CryoPilot, without Markdown.
 
+## 0.6.8 - 2026-12-25
+
+- Both agents can run local language models through Ollama in the app and the terminal. Local inference needs no hosted API key.
+- Open Settings > Local models to download Muse Glimmer, Gemma or Qwen, test tool calling and add models to the session picker. You can also enter a compatible Ollama tag.
+- Connect to an existing Ollama server or let CryoPilot manage it. Choose GPUs, context length and generation settings in Runtime.
+- Local sessions show generation speed and memory use in place of estimated API costs.
+
 ## 0.6.7 - 2026-12-24
 
 - Quick Open finds sessions, projects, files, jobs and commands. Use Command P on Mac or Control P on Linux.
