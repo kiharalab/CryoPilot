@@ -236,7 +236,7 @@ def test_the_report_finds_the_map_a_step_names(client, project, monkeypatch, tmp
 
 
 # ------------------------------------------------------------ starts and failures
-def test_two_messages_at_once_start_one_driver(client, project, monkeypatch):
+def test_two_messages_at_once_start_one_driver_and_dispatch_once(client, project, monkeypatch):
     import threading
 
     session = modeling_session(project, status="idle")
@@ -261,7 +261,8 @@ def test_two_messages_at_once_start_one_driver(client, project, monkeypatch):
         thread.start()
     for thread in threads:
         thread.join()
-    assert codes == [200, 200]
+    assert sorted(codes) == [200, 409]
+    assert len(store.list_modeling_events(session["id"])) == 1
     assert starts == [session["id"]]
 
 

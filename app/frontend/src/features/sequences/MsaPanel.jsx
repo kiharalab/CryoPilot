@@ -11,7 +11,7 @@ import { Button, EmptyState, IconButton, Segmented } from '../../components/ui'
 import { setMsaCursor, useWorkbench } from '../workbench/store'
 import { columnToPosition, conservation, linkSequence, residueColor } from './align'
 import { focusResidueInViewer, sameResidue, useFocusedResidue, useLinkedModel } from './linked'
-import { LoadError, LoadingSkeleton, useSequenceFile } from './SequencePanel'
+import { BrowseFiles, LoadError, LoadingSkeleton, useSequenceFile } from './SequencePanel'
 
 const NAME_WIDTH = 168
 const HEADER_HEIGHT = 34
@@ -27,8 +27,8 @@ export function MsaPanel({ active }) {
 
   if (!file) {
     return (
-      <EmptyState icon={Rows3} title="No alignment open">
-        Open an A3M, Stockholm or Clustal file from the Files tab or a link in the conversation. The modeling agent can show one here too.
+      <EmptyState icon={Rows3} title="No alignment open" action={<BrowseFiles />}>
+        Open an A3M, Stockholm or Clustal file from your project or a link in the conversation.
       </EmptyState>
     )
   }

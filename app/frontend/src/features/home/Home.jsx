@@ -4,18 +4,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { Atom, Download, Waypoints } from 'lucide-react'
 import { api } from '../../lib/api'
 import { cx } from '../../lib/cx'
-import { formatRelative, isActiveState, pluralize, stateLabel, toDate } from '../../lib/format'
+import { formatRelative, isActiveState, pluralize, sessionState, stateLabel, toDate } from '../../lib/format'
 import { useApp } from '../../store/app'
 import { Button, StatusDot } from '../../components/ui'
 import { ImportSessionDialog } from '../project/ImportSessionDialog'
 
 const KIND_ICONS = { reconstruction: Waypoints, modeling: Atom }
 const RECENT_COUNT = 6
-
-function sessionState(session) {
-  if (session.runtime?.running) return session.runtime.state || 'running'
-  return session.status
-}
 
 export function Home() {
   const project = useApp((state) => state.project)
@@ -27,15 +22,16 @@ export function Home() {
 
   const reconstructionSupported = Boolean(setup?.platform?.reconstruction_supported)
 
+  const prefs = useApp((state) => state.sessionPrefs)
   const recent = useMemo(
     () =>
-      [...(project?.sessions || [])]
+      (project?.sessions || []).filter((session) => !prefs[session.id]?.archived)
         .sort(
           (a, b) =>
             (toDate(b.updated_at || b.created_at)?.getTime() ?? 0) - (toDate(a.updated_at || a.created_at)?.getTime() ?? 0),
         )
         .slice(0, RECENT_COUNT),
-    [project?.sessions],
+    [project?.sessions, prefs],
   )
 
   // Offer the import only when the terminal has run sessions that are not in any project yet.
@@ -123,12 +119,12 @@ function Choice({ icon: Icon, title, description, note, disabled = false, onClic
 }
 
 // States worth a word in the list; anything else (stopped, done) needs none.
-const STATE_TONES = { idle: 'text-muted', error: 'text-danger', interrupted: 'text-warning' }
+const STATE_TONES = { idle: 'text-muted', error: 'text-danger', paused: 'text-warning', interrupted: 'text-warning' }
 
 function RecentRow({ session, onOpen }) {
   const Icon = KIND_ICONS[session.kind] || Waypoints
   const state = sessionState(session)
-  const working = Boolean(session.runtime?.running) && isActiveState(state)
+  const working = isActiveState(state)
   const tone = working ? 'text-accent-text' : STATE_TONES[state]
   return (
     <li>

@@ -5,7 +5,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { ArrowDown, Check, Copy, ScrollText, Search, WrapText, X } from 'lucide-react'
 import { api } from '../../lib/api'
 import { cx } from '../../lib/cx'
-import { toDate } from '../../lib/format'
+import { isActiveState, sessionState, toDate } from '../../lib/format'
 import { useApp, useCurrentSession } from '../../store/app'
 import { useCopy } from '../../components/CodeBlock'
 import { Button, EmptyState, IconButton, InlineError, Spinner } from '../../components/ui'
@@ -55,7 +55,7 @@ export function LogsPanel({ active }) {
 }
 
 function SessionLog({ session, shown }) {
-  const running = Boolean(session.runtime?.running)
+  const running = isActiveState(sessionState(session))
   const [lines, setLines] = useState([])
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
@@ -116,7 +116,7 @@ function SessionLog({ session, shown }) {
     if (!shown) return undefined
     fetchNew()
     if (!running) return undefined
-    const timer = setInterval(fetchNew, POLL_MS)
+    const timer = setInterval(() => { if (!document.hidden) fetchNew() }, POLL_MS)
     return () => clearInterval(timer)
   }, [shown, running, fetchNew])
 

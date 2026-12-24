@@ -17,7 +17,7 @@ export function DaqDock() {
   const cursor = useDaq((state) => state.cursor)
   const ensureScores = useDaq((state) => state.ensureScores)
   const hideDock = useDaq((state) => state.hideDock)
-  const setWorkbenchTab = useApp((state) => state.setWorkbenchTab)
+  const openDaq = useApp((state) => state.openDaq)
   const entry = useScores(shown?.result)
 
   useEffect(() => {
@@ -37,7 +37,7 @@ export function DaqDock() {
         </span>
         <span className="shrink-0 text-xs text-faint">{METRICS[metric]?.label}</span>
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
-          <IconButton icon={ChartSpline} label="Open the DAQ panel" size="xs" side="top" onClick={() => setWorkbenchTab('daq')} />
+          <IconButton icon={ChartSpline} label="Open the DAQ panel" size="xs" side="top" onClick={() => openDaq(result.path)} />
           <IconButton icon={X} label="Hide the DAQ profile" size="xs" side="top" onClick={() => hideDock(true)} />
         </div>
       </div>

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import queue
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -44,7 +45,7 @@ from .state import (
     store,
     trace_reader,
 )
-from .store import AppStoreError
+from .store import AppStoreError, NotFound
 from .trace import TraceError
 
 app = FastAPI(title="CryoPilot", docs_url=None, redoc_url=None)
@@ -359,6 +360,7 @@ def delete_session(session_id: str) -> dict[str, Any]:
     session = require_session(session_id)
     processes.stop(session["id"])
     store.delete_session(session["id"])
+    bus.publish(session_id, {"type": "deleted"})
     return {"ok": True}
 
 
@@ -461,7 +463,27 @@ def _ensure_modeling_process(session: dict[str, Any]) -> None:
             raise
 
 
-@app.post("/api/sessions/{session_id}/start", dependencies=[Depends(routes_setup.agent_request)])
+_dispatch_lock = threading.Lock()
+_dispatching: set[str] = set()
+
+
+def reserve_session(session_id: str):
+    """One start or send per session, including attachment staging and cold starts."""
+    with _dispatch_lock:
+        if session_id in _dispatching:
+            raise api_error(409, "Another request is starting this session or sending a message.")
+        _dispatching.add(session_id)
+    try:
+        yield
+    finally:
+        with _dispatch_lock:
+            _dispatching.remove(session_id)
+
+
+_dispatch = [Depends(routes_setup.agent_request), Depends(reserve_session)]
+
+
+@app.post("/api/sessions/{session_id}/start", dependencies=_dispatch)
 def start_session(session_id: str) -> dict[str, Any]:
     session = require_session(session_id)
     require_not_view_only(session)
@@ -478,7 +500,7 @@ def start_session(session_id: str) -> dict[str, Any]:
     return session_runtime_view(store.get_session(session_id))
 
 
-@app.post("/api/sessions/{session_id}/messages", dependencies=[Depends(routes_setup.agent_request)])
+@app.post("/api/sessions/{session_id}/messages", dependencies=_dispatch)
 async def post_message(session_id: str, request: Request) -> dict[str, Any]:
     session = require_session(session_id)
     require_not_view_only(session)
@@ -670,6 +692,10 @@ def session_events(session_id: str, request: Request, after: int = 0) -> Streami
                     yield ": keep-alive\n\n"
                     continue
                 yield encode(event)
+                if event.get("type") == "deleted":
+                    break
+        except NotFound:
+            yield encode({"type": "deleted"})
         finally:
             bus.unsubscribe(session_id, subscription)
 

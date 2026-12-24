@@ -59,14 +59,14 @@ def _require_writable(root: str) -> None:
 
 
 @router.get("/api/projects/{project_id}/files")
-def list_files(project_id: str, root: str | None = None) -> dict[str, Any]:
+def list_files(project_id: str, root: str | None = None, q: str = "") -> dict[str, Any]:
     project = _project_dirs(project_id)
     if root and root not in file_roots.ROOT_KEYS:
         raise api_error(400, f"Unknown file root: {root}")
     roots = [root] if root else list(file_roots.ROOT_KEYS)
     entries = []
     for key in roots:
-        entries.extend(file_roots.list_tree(project["slug"], key))
+        entries.extend(file_roots.list_tree(project["slug"], key, q))
     return {"files": entries, "roots": {key: str(file_roots.root_path(project["slug"], key)) for key in file_roots.ROOT_KEYS}}
 
 
@@ -87,6 +87,16 @@ def file_tree(project_id: str, root: str, path: str = "") -> dict[str, Any]:
         raise api_error(403, "You do not have permission to read this folder")
     except ValueError as exc:
         raise api_error(400, str(exc))
+
+
+@router.get("/api/projects/{project_id}/files/stat")
+def file_stat(project_id: str, root: str, path: str) -> dict[str, Any]:
+    """Check an open preview without reading the file or listing its directory."""
+    try:
+        info = _existing_file(require_project(project_id), root, path).stat()
+    except FileNotFoundError:
+        raise api_error(404, "File not found")
+    return {"size": info.st_size, "modified": info.st_mtime, "version": f"{info.st_ino}-{info.st_mtime_ns}-{info.st_size}"}
 
 
 @router.get("/api/projects/{project_id}/files/text")

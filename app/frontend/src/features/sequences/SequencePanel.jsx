@@ -3,7 +3,7 @@
 // residue focuses it there, and the residue focused in the viewer is marked
 // here. With DAQ scores on that model, residues are coloured by score.
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { Box, Dna, Link2, Link2Off, RefreshCw } from 'lucide-react'
+import { Box, Dna, Files, Link2, Link2Off, RefreshCw } from 'lucide-react'
 import { api } from '../../lib/api'
 import { cx } from '../../lib/cx'
 import { basename } from '../../lib/format'
@@ -26,14 +26,19 @@ export function SequencePanel({ active }) {
 
   if (!file) {
     return (
-      <EmptyState icon={Dna} title="No sequence open">
-        Open a FASTA file from the Files tab or a link in the conversation. The modeling agent can show one here too.
+      <EmptyState icon={Dna} title="No sequence open" action={<BrowseFiles />}>
+        Open a FASTA file from your project or a link in the conversation.
       </EmptyState>
     )
   }
   if (error) return <LoadError error={error} onRetry={reload} />
   if (!data) return <LoadingSkeleton />
   return <SequenceView file={file} data={data} loading={loading} onReload={reload} />
+}
+
+export function BrowseFiles() {
+  const setTab = useApp((state) => state.setWorkbenchTab)
+  return <Button size="sm" icon={Files} onClick={() => setTab('files')}>Browse files</Button>
 }
 
 /** Loads a sequence or alignment file of the project; reloads when it is opened again. */

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import os
 import shutil
-import threading
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -104,8 +104,7 @@ def _cryosparc_map(project: dict[str, Any], attachment: dict[str, Any], data_dir
         described = cryosparc_jobs.describe_volume(session, job_uid, name)
         if described is not None:
             volume = {**volume, "resolution_A": described[0]["resolution_A"], "resolution_from": described[0]["resolution_from"]}
-    target = data_dir / cryosparc_jobs.volume_filename(bound.project_uid, job_uid, volume["name"])
-    _copy(source, target)
+    target = _stage(source, data_dir, cryosparc_jobs.volume_filename(bound.project_uid, job_uid, volume["name"]))
     return f"Density map: data/{target.name} ({_describe(bound.project_uid, job, volume)})"
 
 
@@ -154,45 +153,43 @@ def _project_file(project: dict[str, Any], attachment: dict[str, Any], workspace
     if root == "modeling":
         # Already inside the agent's sandbox: refer to it where it is.
         return f"{label}: {source.relative_to(workspace.resolve()).as_posix()}"
-    target = _target_for(data_dir, prefix + source.name, source)
-    _copy(source, target)
+    target = _stage(source, data_dir, prefix + source.name)
     return f"{label}: data/{target.name}"
 
 
 # ------------------------------------------------------------------ copying
 def _same_copy(source: Path, target: Path) -> bool:
-    """True when ``target`` is a regular file copied from ``source`` (same size and time)."""
-
-    if target.is_symlink() or not target.is_file():
+    if target.is_symlink() or not target.is_file() or source.stat().st_size != target.stat().st_size:
         return False
-    a, b = source.stat(), target.stat()
-    return a.st_size == b.st_size and abs(a.st_mtime - b.st_mtime) < 1
+    # Metadata is not a file identity. Compare only on a name and size collision.
+    with source.open("rb") as left, target.open("rb") as right:
+        for chunk in iter(lambda: left.read(1024 * 1024), b""):
+            if chunk != right.read(len(chunk)):
+                return False
+        return not right.read(1)
 
 
-def _target_for(data_dir: Path, name: str, source: Path) -> Path:
-    """``data/<name>``, or ``data/<stem>-2<suffix>`` and so on if a different file has that name."""
-
-    candidate = data_dir / name
-    if not candidate.exists() or _same_copy(source, candidate) or candidate.resolve() == source.resolve():
-        return candidate
-    for index in range(2, 1000):
-        candidate = data_dir / file_roots.numbered_name(name, index)
-        if not candidate.exists() or _same_copy(source, candidate):
-            return candidate
-    raise AttachmentError(f"Too many files named {name} in the workspace data folder.")
-
-
-def _copy(source: Path, target: Path) -> None:
-    """Copy ``source`` to ``target`` unless an identical copy is already there."""
-
-    if source.resolve() == target.resolve() and not target.is_symlink():
-        return
-    if _same_copy(source, target):
-        return
-    partial = target.with_name(f".{target.name}.{os.getpid()}.{threading.get_ident()}.part")
+def _stage(source: Path, data_dir: Path, name: str) -> Path:
+    """Publish a complete copy without ever overwriting another input."""
+    partial = None
     try:
-        shutil.copy2(source, partial)
-        os.replace(partial, target)
+        for index in range(1, 1000):
+            target = data_dir / (name if index == 1 else file_roots.numbered_name(name, index))
+            if not target.exists() and not target.is_symlink():
+                if partial is None:
+                    with tempfile.NamedTemporaryFile(dir=data_dir, suffix=".part", delete=False) as temp:
+                        partial = Path(temp.name)
+                    shutil.copy2(source, partial)
+                try:
+                    os.link(partial, target)
+                    return target
+                except FileExistsError:
+                    pass  # Another session just published this name. Compare its bytes.
+            if _same_copy(partial or source, target):
+                return target
+        raise AttachmentError(f"Too many files named {name} in the workspace data folder.")
     except OSError as exc:
-        partial.unlink(missing_ok=True)
         raise AttachmentError(f"Could not copy {source.name} into the workspace: {exc.strerror or exc}")
+    finally:
+        if partial is not None:
+            partial.unlink(missing_ok=True)

@@ -2,28 +2,16 @@
 // useApp((s) => s.thing) and call the actions below; nothing else talks to
 // the router or the layout directly.
 import { create } from 'zustand'
-import { api } from '../lib/api'
+import { read as readStorage, write as writeStorage, readJSON, writeJSON } from '../lib/storage.js'
+import { isActiveState, sessionState } from '../lib/format.js'
+import { api } from '../lib/api.js'
+import { closeTab, fileTabId, initialTabs, openTab, toggleTabs, pinTab, moveTab, reopenTab, notifyTab } from '../features/workbench/tabs.js'
 
 const THEME_KEY = 'cryopilot-theme'
 const PROJECT_KEY = 'cryopilot-project'
 const UPDATE_RESTART_TIMEOUT_MS = 2 * 60 * 1000
 
-function readStorage(key, fallback) {
-  try {
-    return localStorage.getItem(key) ?? fallback
-  } catch {
-    return fallback
-  }
-}
-
-function writeStorage(key, value) {
-  try {
-    if (value === null || value === undefined) localStorage.removeItem(key)
-    else localStorage.setItem(key, value)
-  } catch {
-    // private window; the choice simply is not remembered
-  }
-}
+const lastSession = (projectId) => `cryopilot-session:${projectId}`
 
 export function applyTheme(choice) {
   const dark =
@@ -48,6 +36,11 @@ export const useApp = create((set, get) => ({
   /** The current project with .sessions and .directories, or null. */
   project: null,
   projectLoading: false,
+  sessionPrefs: readJSON('cryopilot-session-prefs', {}),
+  quickOpen: false,
+  mapFocus: null,
+  closedTabs: [],
+  followAgent: readStorage('cryopilot-follow') !== 'off',
 
   // -------------------------------------------------------------- navigation
   /**
@@ -63,10 +56,7 @@ export const useApp = create((set, get) => ({
   sidebarOpen: true,
   workbenchOpen: true,
   bottomOpen: false,
-  /** 'viewer' | 'maps' | 'workflow' | 'daq' | 'sequence' | 'msa' | 'files' | 'file:<root>:<path>' */
-  workbenchTab: 'viewer',
-  /** File preview tabs in the workbench: [{root, path, name}] */
-  openFiles: [],
+  ...initialTabs(),
   /** 'terminal' | 'logs' */
   bottomTab: 'terminal',
   /**
@@ -157,36 +147,49 @@ export const useApp = create((set, get) => ({
     get().toast({ tone: 'error', title: 'CryoPilot did not come back after the restart.', description: 'Check its terminal, or run: cryopilot log' })
   },
 
-  async loadProjects() {
+  async loadProjects(alertId) {
     const { projects } = await api.projects()
     set({ projects })
-    const { projectId } = get()
-    const exists = projects.some((project) => project.id === projectId)
-    const next = exists ? projectId : projects[0]?.id || null
-    if (next) await get().selectProject(next, { keepView: exists })
-    else set({ projectId: null, project: null })
+    const { projectId, view } = get()
+    let next = projects.find((project) => project.id === projectId)?.id || projects[0]?.id
+    // Resolve a notification before opening any workbench or consuming its URL.
+    let target = alertId || view.sessionId
+    if (target) {
+      try {
+        next = (await api.session(target)).project_id
+      } catch (err) {
+        if (err.status !== 404) throw err
+        get().toast({ title: 'This session no longer exists.', tone: 'error' })
+        target = null
+      }
+    }
+    if (next) await get().selectProject(next, { keepView: next === projectId, sessionId: target || readStorage(lastSession(next)) })
+    else set({ projectId: null, project: null, view: { name: 'home' }, ...initialTabs(), daqFocusPath: null })
     return projects
   },
 
-  async selectProject(projectId, { keepView = false } = {}) {
-    const previous = { projectId: get().projectId, project: get().project }
+  async selectProject(projectId, { keepView = false, sessionId = null } = {}) {
+    const previous = { projectId: get().projectId, project: get().project, view: get().view }
     writeStorage(PROJECT_KEY, projectId)
     // Without keepView the old project goes at once, so nothing keeps showing
     // (or writing to) it while projectId already names the new one.
     set({
       projectId,
       projectLoading: true,
-      ...(keepView ? {} : { project: null, view: { name: 'home' }, openFiles: [], workbenchTab: 'viewer' }),
+      ...(keepView ? {} : { project: null, view: { name: 'home' }, ...initialTabs(), daqFocusPath: null }),
     })
     try {
       const project = await api.project(projectId)
-      if (get().projectId === projectId) set({ project, projectLoading: false })
+      if (get().projectId === projectId) {
+        set({ project, projectLoading: false })
+        if (sessionId && project.sessions?.some((s) => s.id === sessionId)) get().openSession(sessionId)
+      }
       return project
     } catch (err) {
       // Go back to the project that was open, unless the user has moved on.
       if (get().projectId === projectId) {
         writeStorage(PROJECT_KEY, previous.projectId)
-        set({ projectId: previous.projectId, project: previous.project, projectLoading: false })
+        set({ ...previous, projectLoading: false })
       }
       throw err
     }
@@ -198,14 +201,41 @@ export const useApp = create((set, get) => ({
    * had when the project loaded, and a finished run would look busy.
    */
   async refreshSessions() {
-    const { projectId, view } = get()
-    if (!projectId) return
+    const { project, projectId } = get()
+    if (!project || project.id !== projectId) return
     const { sessions } = await api.projectSessions(projectId)
-    if (get().projectId !== projectId) return
-    const open = get().view.name === 'session' ? get().view.sessionId : view.name === 'session' ? view.sessionId : null
-    for (const session of sessions) {
-      if (session.id !== open) get().patchSession(session)
+    const current = get()
+    if (current.project?.id !== projectId) return
+    const before = new Map(project.sessions.map((s) => [s.id, s]))
+    const remote = new Map(sessions.map((s) => [s.id, s]))
+    const prefs = { ...current.sessionPrefs }
+    let changed = false
+    const open = current.view.sessionId
+    // Preserve changes made locally during the request, including creates and deletes.
+    for (const s of current.project.sessions) {
+      const fresh = remote.get(s.id)
+      if (s !== before.get(s.id) || (s.id === open && fresh)) remote.set(s.id, s)
+      else if (fresh && isActiveState(sessionState(s)) && !isActiveState(sessionState(fresh))) {
+        prefs[s.id] = { ...prefs[s.id], unread: true }
+        changed = true
+      }
     }
+    const local = new Set(current.project.sessions.map((s) => s.id))
+    for (const id of before.keys()) if (!local.has(id)) remote.delete(id)
+    const deleted = open && before.has(open) && !remote.has(open)
+    if (changed) writeJSON('cryopilot-session-prefs', prefs)
+    set({
+      project: { ...current.project, sessions: [...remote.values()] },
+      ...(changed && { sessionPrefs: prefs }),
+      ...(deleted && { view: { name: 'home' } }),
+    })
+  },
+
+  setSessionPrefs(id, patch) {
+    const prefs = get().sessionPrefs
+    const sessionPrefs = { ...prefs, [id]: { ...prefs[id], ...patch } }
+    writeJSON('cryopilot-session-prefs', sessionPrefs)
+    set({ sessionPrefs })
   },
 
   async refreshProject() {
@@ -258,10 +288,12 @@ export const useApp = create((set, get) => ({
   },
 
   navigate(view) {
+    writeStorage(lastSession(get().projectId), view.sessionId)
     set({ view })
   },
   openSession(sessionId) {
-    set({ view: { name: 'session', sessionId } })
+    if (get().sessionPrefs[sessionId]?.unread) get().setSessionPrefs(sessionId, { unread: false })
+    get().navigate({ name: 'session', sessionId })
   },
 
   // ---------------------------------------------------------------- layout
@@ -269,7 +301,7 @@ export const useApp = create((set, get) => ({
     set((state) => ({ sidebarOpen: open ?? !state.sidebarOpen }))
   },
   toggleWorkbench(open) {
-    set((state) => ({ workbenchOpen: open ?? !state.workbenchOpen }))
+    set((state) => toggleTabs(state, open))
   },
   toggleBottom(open, tab) {
     set((state) => ({ bottomOpen: open ?? !state.bottomOpen, ...(tab ? { bottomTab: tab } : {}) }))
@@ -277,32 +309,37 @@ export const useApp = create((set, get) => ({
   setBottomTab(bottomTab) {
     set({ bottomTab, bottomOpen: true })
   },
-  setWorkbenchTab(workbenchTab) {
-    set({ workbenchTab, workbenchOpen: true })
+  setWorkbenchTab(value) {
+    set((state) => openTab(state, value))
+  },
+  closeWorkbenchTab(value) {
+    set((state) => closeTab(state, value))
+  },
+  pinWorkbenchTab: (value) => set((state) => pinTab(state, value)),
+  moveWorkbenchTab: (from, to) => set((state) => moveTab(state, from, to)),
+  reopenWorkbenchTab: () => set(reopenTab),
+  setFollowAgent(followAgent) {
+    writeStorage('cryopilot-follow', followAgent ? 'on' : 'off')
+    set({ followAgent })
+  },
+  revealTool(value) {
+    set((state) => state.followAgent ? openTab(state, value) : notifyTab(state, value))
+  },
+  openJob(sessionId, uid) {
+    set((state) => ({ ...openTab(state, 'maps'), mapFocus: { sessionId, uid } }))
   },
   /** Bring the DAQ tab forward and ask it to select this result (see daqFocusPath). */
   openDaq(path) {
-    set({ daqFocusPath: path, workbenchTab: 'daq', workbenchOpen: true })
+    set((state) => ({ ...openTab(state, 'daq'), daqFocusPath: path }))
   },
   clearDaqFocus() {
     set({ daqFocusPath: null })
   },
   openFile(file) {
-    const tab = `file:${file.root}:${file.path}`
-    set((state) => ({
-      openFiles: state.openFiles.some((entry) => entry.root === file.root && entry.path === file.path)
-        ? state.openFiles
-        : [...state.openFiles, file],
-      workbenchTab: tab,
-      workbenchOpen: true,
-    }))
+    set((state) => openTab(state, fileTabId(file), file))
   },
   closeFile(file) {
-    const tab = `file:${file.root}:${file.path}`
-    set((state) => ({
-      openFiles: state.openFiles.filter((entry) => !(entry.root === file.root && entry.path === file.path)),
-      workbenchTab: state.workbenchTab === tab ? 'files' : state.workbenchTab,
-    }))
+    set((state) => closeTab(state, fileTabId(file), true))
   },
   openSettings(section = 'general') {
     set({ settingsOpen: true, settingsSection: section })
@@ -331,8 +368,7 @@ export const useApp = create((set, get) => ({
     const quiet = !reveal || ['focus', 'remove', 'visible', 'color'].includes(request.kind)
     set((state) => ({
       viewerRequests: [...state.viewerRequests, { ...request, id: viewerRequestId }],
-      workbenchTab: quiet ? state.workbenchTab : 'viewer',
-      workbenchOpen: reveal ? true : state.workbenchOpen,
+      ...(!quiet && openTab(state, 'viewer')),
     }))
   },
   takeViewerRequests() {

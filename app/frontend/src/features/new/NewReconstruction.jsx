@@ -7,6 +7,7 @@ import { FolderOpen, History } from 'lucide-react'
 import { api } from '../../lib/api'
 import { cx } from '../../lib/cx'
 import { formatRelative, toDate } from '../../lib/format'
+import { readJSON, writeJSON } from '../../lib/storage'
 import { useApp } from '../../store/app'
 import { Composer } from '../../components/Composer'
 import { Button, Details, Field, InlineError, Input, Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger, Segmented, Switch } from '../../components/ui'
@@ -266,13 +267,19 @@ export function NewReconstruction() {
 
   // Acquisition and sample values carry over within a project; the data itself
   // is chosen each time (or explicitly with "Reuse a previous dataset").
+  const draftKey = 'cryopilot-new-reconstruction:' + project.id
+  const [draft] = useState(() => readJSON(draftKey, {}))
   const [form, setForm] = useState(() => {
+    if (draft.form) return draft.form
     const carried = readRemembered(project.id) || (previous[0] ? formFromManifest(previous[0].config.manifest) : null)
     return carried ? { ...carried, dataset_path: '', particle_metadata_path: '' } : normalizeForm({})
   })
-  const [goal, setGoal] = useState('')
-  const [title, setTitle] = useState(() => uniqueTitle(project.title, previous))
-  const [parent, setParent] = useState(project.parent_directory || '')
+  const [goal, setGoal] = useState(draft.goal || '')
+  const [title, setTitle] = useState(() => draft.title || uniqueTitle(project.title, previous))
+  const [parent, setParent] = useState(draft.parent ?? project.parent_directory ?? '')
+  useEffect(() => {
+    writeJSON(draftKey, { form, goal, title, parent })
+  }, [draftKey, form, goal, title, parent])
   const [editingProject, setEditingProject] = useState(!project.parent_directory)
   const [errors, setErrors] = useState({})
   const [submitError, setSubmitError] = useState(null)
@@ -373,6 +380,8 @@ export function NewReconstruction() {
         return
       }
       patchSession(session)
+      const saved = readJSON(draftKey)
+      if (saved?.goal === goal && JSON.stringify(saved.form) === JSON.stringify(form)) writeJSON(draftKey, null)
       openSession(session.id)
     } catch (err) {
       const fieldErrors = err.fields || {}

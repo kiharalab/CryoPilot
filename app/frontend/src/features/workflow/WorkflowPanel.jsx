@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Info, LocateFixed, Maximize, Minus, Plus, RefreshCw, Search, Workflow, X } from 'lucide-react'
 import { api } from '../../lib/api'
 import { cx } from '../../lib/cx'
-import { toDate } from '../../lib/format'
+import { hasActiveJobs, isActiveState, sessionState, toDate } from '../../lib/format'
 import { useApp, useCurrentSession } from '../../store/app'
 import { Button, EmptyState, IconButton, InlineError, Popover, PopoverContent, PopoverTrigger, Skeleton, Spinner, StatusDot } from '../../components/ui'
 import { Lightbox } from '../chat/ImageGrid'
@@ -61,7 +61,7 @@ function LiveWorkflow({ active }) {
 }
 
 function SessionWorkflow({ session, shown }) {
-  const running = Boolean(session.runtime?.running)
+  const running = isActiveState(sessionState(session))
   const [data, setData] = useState(() => graphCache.get(session.id)?.data || null)
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -106,17 +106,18 @@ function SessionWorkflow({ session, shown }) {
     else graphCache.delete(session.id)
   }, [running, shown, session.id, load])
 
+  const polling = running || hasActiveJobs(data?.nodes)
   // Load when first shown; poll while the agent runs, the tab is in front, and the page is visible.
   useEffect(() => {
     if (!shown) return undefined
     const cached = graphCache.get(session.id)
     if (!cached || Date.now() - cached.at > POLL_MS) load({ quiet: Boolean(cached) })
-    if (!running) return undefined
+    if (!polling) return undefined
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible') load({ quiet: true })
     }, POLL_MS)
     return () => clearInterval(timer)
-  }, [shown, running, session.id, load])
+  }, [shown, polling, session.id, load])
 
   return (
     <WorkflowView
@@ -217,7 +218,7 @@ function WorkflowView({ data, error = null, loading = false, onRefresh, sessionI
 }
 
 function GraphView({ data, sessionId, shown }) {
-  const setWorkbenchTab = useApp((state) => state.setWorkbenchTab)
+  const openJob = useApp((state) => state.openJob)
   const nodes = useStableNodes(data.nodes)
   const edges = data.edges || []
   const [systems, setSystems] = useState(ALL_SYSTEMS)
@@ -432,7 +433,7 @@ function GraphView({ data, sessionId, shown }) {
                 setGallery(images)
                 setGalleryIndex(index)
               }}
-              onShowMaps={() => setWorkbenchTab('maps')}
+              onShowMaps={() => openJob(sessionId, selected.label)}
             />
           </div>
         ) : null}

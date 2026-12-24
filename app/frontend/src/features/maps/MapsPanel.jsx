@@ -24,7 +24,7 @@ import {
 } from 'lucide-react'
 import { api } from '../../lib/api'
 import { cx } from '../../lib/cx'
-import { formatBytes, formatRelative, formatResolution, toDate } from '../../lib/format'
+import { formatBytes, formatRelative, formatResolution, hasActiveJobs, isActiveState, sessionState, toDate } from '../../lib/format'
 import { useApp, useCurrentSession } from '../../store/app'
 import {
   Button,
@@ -137,16 +137,16 @@ export function MapsPanel({ active }) {
   const navigate = useApp((state) => state.navigate)
   const current = useCurrentSession()
   const [pickedId, setPickedId] = useState(null)
+  const focus = useApp((state) => state.mapFocus)
 
   const sessions = useMemo(
     () => (project?.sessions || []).filter((session) => session.kind === 'reconstruction').sort((a, b) => sessionTime(b) - sessionTime(a)),
     [project?.sessions],
   )
 
-  // Follow the conversation: opening a reconstruction session shows its maps.
   useEffect(() => {
-    if (current?.kind === 'reconstruction') setPickedId(current.id)
-  }, [current?.id, current?.kind])
+    if (focus) setPickedId(focus.sessionId)
+  }, [focus])
 
   if (!project) {
     return (
@@ -176,16 +176,17 @@ export function MapsPanel({ active }) {
   }
 
   const selected =
+    sessions.find((session) => session.id === focus?.sessionId) ||
     sessions.find((session) => session.id === pickedId) ||
     (current?.kind === 'reconstruction' ? sessions.find((session) => session.id === current.id) : null) ||
     sessions[0]
 
-  return <SessionMaps key={selected.id} session={selected} sessions={sessions} onPick={setPickedId} shown={active && workbenchOpen} />
+  return <SessionMaps key={selected.id} focus={focus} session={selected} sessions={sessions} onPick={setPickedId} shown={active && workbenchOpen} />
 }
 
-function SessionMaps({ session, sessions, onPick, shown }) {
+function SessionMaps({ session, sessions, onPick, shown, focus }) {
   const openSettings = useApp((state) => state.openSettings)
-  const running = Boolean(session.runtime?.running)
+  const running = isActiveState(sessionState(session))
 
   const [data, setData] = useState(() => jobCache.get(session.id)?.data || null)
   const [error, setError] = useState(null) // {message, setup}
@@ -227,6 +228,15 @@ function SessionMaps({ session, sessions, onPick, shown }) {
     [session.id],
   )
 
+  useEffect(() => {
+    if (!focus || focus.sessionId !== session.id) return
+    setOnlyMaps(false)
+    setQuery(focus.uid)
+    setExpanded(new Set([focus.uid]))
+    useApp.setState({ mapFocus: null })
+  }, [focus, session.id])
+
+  const polling = running || hasActiveJobs(data?.jobs)
   // Load when first shown and when the session binds its project; poll while
   // the agent runs so new jobs and maps appear on their own.
   useEffect(() => {
@@ -234,13 +244,13 @@ function SessionMaps({ session, sessions, onPick, shown }) {
     const cached = jobCache.get(session.id)
     const stale = !cached || Date.now() - cached.at > POLL_MS || (sessionProjectUid && !cached.data?.project_uid)
     if (stale) load({ quiet: Boolean(cached) })
-    if (!running) return undefined
+    if (!polling) return undefined
     const timer = setInterval(() => {
       // A slow CryoSPARC answer must not pile up requests behind it.
       if (document.visibilityState === 'visible' && !inFlightRef.current) load({ quiet: true })
     }, POLL_MS)
     return () => clearInterval(timer)
-  }, [shown, sessionProjectUid, running, session.id, load])
+  }, [shown, sessionProjectUid, polling, session.id, load])
 
   const allJobs = useMemo(() => [...(data?.jobs || [])].sort((a, b) => jobNumber(b.uid) - jobNumber(a.uid)), [data])
   const withMaps = useMemo(() => allJobs.filter((job) => job.volumes?.length), [allJobs])
@@ -248,6 +258,8 @@ function SessionMaps({ session, sessions, onPick, shown }) {
   const jobs = useMemo(() => {
     const pool = onlyMaps ? withMaps : allJobs
     if (!search) return pool
+    const exact = pool.find((job) => job.uid.toLowerCase() === search)
+    if (exact) return [exact]
     return pool.filter((job) => [job.uid, job.title, job.type, job.type_title].some((value) => String(value || '').toLowerCase().includes(search)))
   }, [allJobs, withMaps, onlyMaps, search])
 
@@ -412,7 +424,7 @@ function SessionMaps({ session, sessions, onPick, shown }) {
 }
 
 function SessionPicker({ session, sessions, projectUid, workspaceUid, onPick }) {
-  const running = Boolean(session.runtime?.running)
+  const running = isActiveState(sessionState(session))
   return (
     <Menu>
       <MenuTrigger asChild>

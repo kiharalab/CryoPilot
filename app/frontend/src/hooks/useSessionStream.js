@@ -166,6 +166,10 @@ export function useSessionStream(session) {
         case 'turn_end':
           setLastTurn({ outcome: event.outcome, at: Date.now() })
           break
+        case 'deleted':
+          source?.close()
+          useApp.getState().removeSession(sessionId)
+          break
         case 'session':
           if (event.session) useApp.getState().patchSession(event.session)
           break

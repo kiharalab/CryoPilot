@@ -3,6 +3,15 @@
 What changed in each CryoPilot release. The website and the app show these notes
 as plain text, so write them for the people who use CryoPilot, without Markdown.
 
+## 0.6.7 - 2026-12-24
+
+- Quick Open finds sessions, projects, files, jobs and commands. Use Command P on Mac or Control P on Linux.
+- The sidebar groups active and paused sessions separately. Pin sessions, archive them or spot unseen updates.
+- The workbench remembers tabs per session. Drag to reorder, pin a tab, reopen closed tabs or turn off Follow agent. File previews flag changes on disk.
+- The viewer clears when you switch sessions or projects. DAQ links keep the selected result until you choose Follow latest. Show maps opens the selected job.
+- CryoPilot checks attachment contents before reusing a name and rejects simultaneous sends to the same session. Edits made during a send stay in the composer.
+- Session links open the correct project. The sidebar removes deleted sessions and idle agents no longer look busy in Maps or Workflow.
+
 ## 0.6.5 - 2026-12-23
 
 - Sessions waiting for your next message no longer count as working agents or block a restart after an update.

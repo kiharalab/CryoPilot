@@ -4,11 +4,13 @@
 // modeling agent make, and reports what the user changes here. The Sequence
 // and MSA panels keep their file and cursor here too.
 import { create } from 'zustand'
-import { api } from '../../lib/api'
-import { useApp } from '../../store/app'
-import { useDaq } from '../daq/store'
-import { useViewerScene } from '../viewer/scene'
-import { TABS, layerTweaks, needsReport, storedLayer, viewerPlan } from './state'
+import { api } from '../../lib/api.js'
+import { useApp } from '../../store/app.js'
+import { currentResult, useDaq } from '../daq/store.js'
+import { useViewerScene } from '../viewer/scene.js'
+import { TABS, layerTweaks, needsReport, storedLayer, viewerPlan } from './state.js'
+import { initialTabs, savedLayout } from './tabs.js'
+import { readJSON, writeJSON } from '../../lib/storage.js'
 
 /** This browser tab, so it can tell its own changes from others' when they come back. */
 export const CLIENT_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
@@ -29,8 +31,10 @@ const inflight = new Map()
 const tweakAfterLoad = new Set()
 let focusDone = null
 let lastReveal = 0
+let opening = null
 let daqPending = null
 let reportTimer = 0
+let retryTimer = 0
 
 function sameSession(sessionId) {
   return sessionId && useWorkbench.getState().sessionId === sessionId
@@ -91,7 +95,8 @@ async function applyDaq(panel, projectId) {
     if (daq.projectId !== projectId || !daq.results?.some((result) => result.path === panel.path)) await daq.loadResults(projectId)
     const state = useDaq.getState()
     if (daqPending !== panel) return
-    state.select(panel.path)
+    if (state.projectId !== projectId || state.selected !== daq.selected) return
+    state.select(panel.follow_latest ? null : panel.path)
     state.setMetric(panel.metric || 'aa_mean')
     const result = state.results?.find((entry) => entry.path === panel.path)
     if (panel.shown && result) state.setShown(result, panel.metric || 'aa_mean')
@@ -101,18 +106,32 @@ async function applyDaq(panel, projectId) {
   }
 }
 
-/** Brings this browser to a stored state. `initial` is the first state of a session opened here. */
-function applyState(state, { initial = false } = {}) {
+/** Restore a tool on first visit without expanding a hidden workbench. Only a
+ * new agent reveal can add a tab to an existing layout. */
+function applyState(state, initial) {
   const app = useApp.getState()
   const projectId = app.project?.id
   if ('viewer' in state && state.viewer) applyViewer(state.viewer)
-  if ('daq' in state && projectId) applyDaq(state.daq, projectId)
-  useWorkbench.setState({ sequence: state.sequence || null, msa: state.msa || null })
+  if ('daq' in state && projectId && !(initial && useDaq.getState().selected)) applyDaq(state.daq, projectId)
+  // Switching away during the report debounce can leave the server one file
+  // behind. Keep the local file until the server has a newer revision.
+  if (initial?.revision !== state.revision) {
+    const current = useWorkbench.getState()
+    useWorkbench.setState({
+      sequence: initial && current.sequence !== initial.sequence ? current.sequence : state.sequence || null,
+      msa: initial && current.msa !== initial.msa ? current.msa : state.msa || null,
+    })
+  } else {
+    scheduleReport()
+  }
   const reveal = Number(state.reveal || 0)
-  if (initial) {
-    if (TABS.includes(state.tab)) app.setWorkbenchTab(state.tab)
-  } else if (reveal > lastReveal && TABS.includes(state.tab)) {
-    app.setWorkbenchTab(state.tab)
+  if (TABS.includes(state.tab)) {
+    // A slow fetch must not undo a tab the user just opened or closed.
+    if (initial?.firstVisit && app.workbenchTabs === initial.tabs) {
+      useApp.setState(initialTabs(state.tab))
+    } else if (!initial?.firstVisit && reveal > lastReveal && (!initial || lastReveal != null)) {
+      app.revealTool(state.tab)
+    }
   }
   lastReveal = Math.max(lastReveal, reveal)
 }
@@ -123,52 +142,49 @@ export function receiveState(sessionId, state, origin) {
   const stored = useWorkbench.getState().stored
   if (stored && Number(state.revision) <= Number(stored.revision)) return
   useWorkbench.setState({ stored: state })
-  if (origin !== CLIENT_ID) applyState(state)
+  if (!state.revision) scheduleReport(0)
+  else if (origin !== CLIENT_ID) applyState(state, !stored && origin === 'fetch' ? opening : null)
 }
 
 /** Fetches the session's state again, for example after the event stream reconnects. */
 export async function refreshState(sessionId) {
   if (!sameSession(sessionId)) return
+  const visit = opening
   try {
     const state = await api.workbench(sessionId)
-    receiveState(sessionId, state, 'fetch')
-  } catch {
-    // the next event or reconnect tries again
+    if (visit === opening) receiveState(sessionId, state, 'fetch')
+  } catch (err) {
+    if (visit === opening && (!err.status || err.status >= 500)) {
+      clearTimeout(retryTimer)
+      retryTimer = window.setTimeout(() => refreshState(sessionId), 4000)
+    }
   }
 }
 
 /** Starts following a session's panels (null: none). */
-export async function openSession(sessionId) {
-  if (useWorkbench.getState().sessionId === sessionId) return
+export function openSession(sessionId, saved) {
   clearTimeout(reportTimer)
+  clearTimeout(retryTimer)
   inflight.clear()
   tweakAfterLoad.clear()
   focusDone = null
-  lastReveal = 0
-  // The Sequence and MSA files belong to the session; the viewer and DAQ tab may carry over.
-  useWorkbench.setState({ sessionId, stored: null, sequence: null, msa: null })
-  if (!sessionId) return
-  let state
-  try {
-    state = await api.workbench(sessionId)
-  } catch {
-    return
-  }
-  if (!sameSession(sessionId)) return
-  useWorkbench.setState({ stored: state })
-  if (!state.revision) {
-    // A session without a stored state keeps what the panels show now.
-    scheduleReport(0)
-    return
-  }
-  // A focus the agent asked for before this page opened is done once, after the layers load.
-  applyState(state, { initial: true })
+  lastReveal = saved ? saved.reveal ?? null : 0
+  daqPending = null
+  const { workbenchOpen, workbenchTab } = useApp.getState()
+  const layout = saved?.layout ?? { ...initialTabs(), workbenchOpen: workbenchOpen || !workbenchTab }
+  const { sequence = null, msa = null, revision } = saved ?? {}
+  opening = { firstVisit: !saved, tabs: layout.workbenchTabs, revision, sequence, msa }
+  // Invalidate the old controller immediately. React disposes it on the keyed remount.
+  useWorkbench.setState({ sessionId, stored: null, sequence, msa })
+  useViewerScene.setState(useViewerScene.getInitialState())
+  useDaq.getState().reset()
+  useApp.setState({ ...layout, daqFocusPath: null, mapFocus: null, viewerRequests: [], closedTabs: saved?.closedTabs || [] })
+  if (sessionId) return refreshState(sessionId)
 }
 
 // ---------------------------------------------------------------- reporting
-function localPanels() {
+function localPanels(app) {
   const panels = {}
-  const app = useApp.getState()
   const scene = useViewerScene.getState()
   const stored = useWorkbench.getState().stored
   const settled =
@@ -186,8 +202,14 @@ function localPanels() {
   }
   const daq = useDaq.getState()
   if (!daqPending && daq.projectId === app.project?.id && daq.results) {
-    const path = daq.selected || daq.shown?.result?.path || null
-    panels.daq = path ? { path, metric: daq.metric, shown: Boolean(daq.shown && daq.shown.result.path === path) } : null
+    const displayed = currentResult(daq.results, daq.selected)
+    const path = displayed?.path ?? daq.selected
+    const shown = daq.shown
+    panels.daq = path ? {
+      path, metric: daq.metric, follow_latest: !daq.selected,
+      shown: !!displayed && shown?.result.path === path && shown.result.modified === displayed.modified &&
+        shown.metric === daq.metric && scene.layers.some((layer) => layer.key === 'daq-model' && layer.visible !== false && layer.status === 'ready'),
+    } : null
   }
   const { sequence, msa } = useWorkbench.getState()
   panels.sequence = sequence
@@ -196,18 +218,26 @@ function localPanels() {
   return panels
 }
 
-async function report() {
+async function report(app = useApp.getState()) {
   const { sessionId, stored } = useWorkbench.getState()
   if (!sessionId || !stored) return
-  const panels = localPanels()
-  if (!needsReport(panels, stored)) return
+  const visit = opening
+  const panels = localPanels(app)
+  // Only send changed panels. Another browser may have changed the rest.
+  for (const key of Object.keys(panels)) {
+    if (!needsReport({ [key]: panels[key] }, stored)) delete panels[key]
+  }
+  if (!Object.keys(panels).length) return
   try {
-    const state = await api.putWorkbench(sessionId, CLIENT_ID, panels)
-    if (!sameSession(sessionId)) return
-    const current = useWorkbench.getState().stored
-    if (!current || Number(state.revision) >= Number(current.revision)) useWorkbench.setState({ stored: state })
-  } catch {
-    // reported again with the next change
+    const state = await api.putWorkbench(sessionId, CLIENT_ID, panels, stored.revision)
+    if (visit !== opening) return
+    if (state.conflict) receiveState(sessionId, state, 'fetch')
+    else receiveState(sessionId, state, CLIENT_ID)
+    if (state.conflict) scheduleReport()
+  } catch (err) {
+    if (visit !== opening) return
+    if (!err.status || err.status >= 500) scheduleReport(4000)
+    else if (err.status !== 404) app.toast({ title: 'Could not save the workbench', description: err.message, tone: 'error' })
   }
 }
 
@@ -250,6 +280,7 @@ export async function answerSnapshot(sessionId, requestId) {
   try {
     if (!controller) throw new Error('The Viewer tab has not been opened in this browser.')
     const image = await controller.capture()
+    if (!sameSession(sessionId) || controller !== useViewerScene.getState().controller) return
     await api.sendSnapshot(sessionId, requestId, { image })
   } catch (err) {
     await api.sendSnapshot(sessionId, requestId, { error: err?.message || String(err) }).catch(() => {})
@@ -264,12 +295,34 @@ export function startWorkbenchSync() {
   if (started) return () => {}
   started = true
   const sessionOf = (state) => (state.view.name === 'session' ? state.view.sessionId : null)
-  openSession(sessionOf(useApp.getState()))
+  const layouts = new Map()
+  const layoutKey = (state) => `cryopilot-tabs:${state.projectId}:${sessionOf(state) || 'home'}`
+  const restore = (state) => {
+    const key = layoutKey(state)
+    const layout = savedLayout(readJSON(key))
+    openSession(sessionOf(state), layouts.get(key) || (layout && { layout }))
+  }
+  const current = useApp.getState()
+  if (sessionOf(current) !== useWorkbench.getState().sessionId || current.projectId) restore(current)
   const unsubscribers = [
     useApp.subscribe((state, previous) => {
       const id = sessionOf(state)
-      if (id !== sessionOf(previous)) openSession(id)
-      else if (state.workbenchTab !== previous.workbenchTab) scheduleReport()
+      const prior = sessionOf(previous)
+      const projectChanged = state.projectId !== previous.projectId
+      if (id !== prior || projectChanged) {
+        const { workbenchTabs, workbenchTab, workbenchOpen, closedTabs } = previous
+        const { sequence, msa, stored } = useWorkbench.getState()
+        if (prior) report(previous)
+        layouts.set(layoutKey(previous), {
+          layout: { workbenchTabs, workbenchTab, workbenchOpen }, closedTabs,
+          reveal: lastReveal, revision: stored?.revision, sequence, msa,
+        })
+        restore(state)
+      } else if (state.workbenchTabs !== previous.workbenchTabs || state.workbenchTab !== previous.workbenchTab || state.workbenchOpen !== previous.workbenchOpen) {
+        const { workbenchTabs, workbenchTab, workbenchOpen } = state
+        if (state.projectId) writeJSON(layoutKey(state), { workbenchTabs, workbenchTab, workbenchOpen })
+        if (state.workbenchTab !== previous.workbenchTab) scheduleReport()
+      }
       // The viewer drains its queue: a load that left the queue may now be settled.
       else if (state.viewerRequests !== previous.viewerRequests && !state.viewerRequests.length) scheduleReport()
     }),
@@ -286,6 +339,8 @@ export function startWorkbenchSync() {
   ]
   return () => {
     started = false
+    clearTimeout(reportTimer)
+    clearTimeout(retryTimer)
     unsubscribers.forEach((unsubscribe) => unsubscribe())
   }
 }

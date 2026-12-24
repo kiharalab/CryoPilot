@@ -156,7 +156,7 @@ export const api = {
   // The session's panel state (see app/server/workbench.py): {revision, tab, reveal, viewer, daq, sequence, msa}
   workbench: (id) => request(`/api/sessions/${enc(id)}/workbench`),
   // panels: any of {viewer, daq, sequence, msa, tab}; the server answers with the merged state
-  putWorkbench: (id, clientId, panels) => request(`/api/sessions/${enc(id)}/workbench`, { method: 'PUT', body: { client_id: clientId, panels } }),
+  putWorkbench: (id, clientId, panels, revision) => request(`/api/sessions/${enc(id)}/workbench`, { method: 'PUT', body: { client_id: clientId, panels, revision } }),
   // The answer to a snapshot request: {image: PNG data URL} or {error}
   sendSnapshot: (id, requestId, body) => request(`/api/sessions/${enc(id)}/workbench/snapshots/${enc(requestId)}`, { method: 'POST', body }),
   harnessSessions: () => request('/api/harness/sessions'),
@@ -197,6 +197,7 @@ export const api = {
   // ---------------------------------------------------------------- files
   // Roots (a bare array): [{key, label, path, writable, session_id?, session_title?}]
   // keys: 'modeling' | 'files' | 'reconstruction' | 'cryosparc:<session_id>' (read-only)
+  searchFiles: (id, q, signal) => request(`/api/projects/${enc(id)}/files${qs({ q })}`, { signal }),
   fileRoots: (projectId) => request(`/api/projects/${enc(projectId)}/files/roots`),
   // One directory level: {root, path, truncated, entries:[{name, path, type:'dir'|'file', size,
   // modified, category}]}; category: 'dir' | 'structure' | 'volume' | 'image' | 'data' | 'other'
@@ -204,6 +205,7 @@ export const api = {
   // preview: for maps, a binned copy (at most 256 voxels a side) that loads quickly in Mol*.
   fileUrl: (projectId, root, path, { preview = false, download = false } = {}) =>
     `/api/projects/${enc(projectId)}/files/raw${qs({ root, path, preview: preview ? 1 : undefined, download: download ? 1 : undefined })}`,
+  fileStat: (id, root, path) => request(`/api/projects/${enc(id)}/files/stat${qs({ root, path })}`),
   fileText: (projectId, root, path) => request(`/api/projects/${enc(projectId)}/files/text${qs({ root, path })}`), // {text, truncated, size, binary}
   fileTable: (projectId, root, path) => request(`/api/projects/${enc(projectId)}/files/table${qs({ root, path })}`), // {columns, rows, total_rows (null over 64 MB), truncated, delimiter, size}
   // onConflict: 'replace' (default) overwrites a file with the same name; 'rename' keeps it and

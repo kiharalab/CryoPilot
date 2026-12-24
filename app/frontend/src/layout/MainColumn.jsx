@@ -74,8 +74,16 @@ function MainHeader() {
           <span className="truncate text-sm font-medium text-muted">{VIEW_TITLES[view.name] || ''}</span>
         )}
       </div>
-      <IconButton icon={SquareTerminal} label="Terminal" active={bottomOpen} onClick={() => toggleBottom()} />
-      <IconButton icon={PanelRight} label="Workbench" active={workbenchOpen} onClick={() => toggleWorkbench()} />
+      <IconButton icon={SquareTerminal} label="Terminal" active={bottomOpen} aria-expanded={bottomOpen} aria-controls="terminal-panel" onClick={() => toggleBottom()} />
+      <IconButton
+        id="workbench-toggle"
+        icon={PanelRight}
+        label="Workbench"
+        active={workbenchOpen}
+        aria-expanded={workbenchOpen}
+        aria-controls="workbench-panel"
+        onClick={() => toggleWorkbench()}
+      />
     </header>
   )
 }

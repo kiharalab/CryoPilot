@@ -13,6 +13,7 @@ import { applyTerminalTheme, connectionFor, defaultSpec, existingConnection, spe
 export function TerminalPanel({ active }) {
   const bottomOpen = useApp((state) => state.bottomOpen)
   const projectId = useApp((state) => state.projectId)
+  const projects = useApp((state) => state.projects)
   const resolvedTheme = useApp((state) => state.resolvedTheme)
   const toast = useApp((state) => state.toast)
   const terminals = useTerminals((state) => state.terminals)
@@ -73,12 +74,14 @@ export function TerminalPanel({ active }) {
   const labelled = useMemo(() => {
     const seen = new Map()
     return terminals.map((terminal) => {
-      const base = terminal.title || basename(terminal.cwd || '') || 'Terminal'
+      const project = projects.find((entry) => entry.id === terminal.project_id)
+      const title = terminal.title || basename(terminal.cwd || '') || 'Terminal'
+      const base = project ? `${project.title} · ${title}` : title
       const count = (seen.get(base) || 0) + 1
       seen.set(base, count)
       return { terminal, label: count > 1 ? `${base} ${count}` : base }
     })
-  }, [terminals])
+  }, [terminals, projects])
 
   const create = async (spec) => {
     setCreating(true)

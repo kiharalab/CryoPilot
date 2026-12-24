@@ -86,6 +86,10 @@ export function sessionState(session) {
   return isActiveState(status) || status === 'paused' || status === 'idle' ? 'stopped' : status
 }
 
+export function hasActiveJobs(jobs) {
+  return jobs?.some((job) => ['queued', 'launched', 'started', 'running', 'waiting'].includes(job.status)) ?? false
+}
+
 /** "$3.21", or "under $0.01" for a little more than nothing. */
 export function formatUsd(value) {
   const amount = Number(value)

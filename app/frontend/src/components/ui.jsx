@@ -1,12 +1,12 @@
 // Shared UI primitives. Feature code builds on these instead of styling raw
 // elements, so spacing, focus rings, and colours stay consistent.
-import { createContext, forwardRef, useContext, useEffect, useId, useRef, useState } from 'react'
+import { createContext, forwardRef, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import * as MenuPrimitive from '@radix-ui/react-dropdown-menu'
 import * as PopoverPrimitive from '@radix-ui/react-popover'
 import * as SwitchPrimitive from '@radix-ui/react-switch'
 import * as TooltipPrimitive from '@radix-ui/react-tooltip'
-import { Check, Info, LoaderCircle, X } from 'lucide-react'
+import { Check, Info, LoaderCircle, Pin, X } from 'lucide-react'
 import { cx } from '../lib/cx'
 import { useApp } from '../store/app'
 
@@ -470,9 +470,11 @@ export function Skeleton({ className }) {
 }
 
 /** Tab strip used by the workbench and the bottom panel. */
-export function TabStrip({ tabs, value, onChange, trailing, className }) {
+export function TabStrip({ label, tabs, value, onChange, onMove, afterTabs, trailing, className }) {
   const scrollerRef = useRef(null)
-  // Which edges hide tabs; those edges fade out.
+  const [dragged, setDragged] = useState(null)
+  const [over, setOver] = useState(null)
+  const restoreFocus = useRef(false)
   const [hidden, setHidden] = useState({ start: false, end: false })
 
   const measure = () => {
@@ -483,90 +485,137 @@ export function TabStrip({ tabs, value, onChange, trailing, className }) {
     setHidden((current) => (current.start === start && current.end === end ? current : { start, end }))
   }
 
-  // Keep the selected tab in view and clear of the fades (24px, see .fade-start in
-  // styles.css). The strip is scrolled directly: scrollIntoView would also
-  // scroll the panels around it.
-  useEffect(() => {
+  // Scroll just the strip, including the close button and the 24px edge fades.
+  useLayoutEffect(() => {
     const scroller = scrollerRef.current
-    const tab = scroller?.querySelector('[aria-selected="true"]')
-    if (tab && scroller.clientWidth) {
-      const box = scroller.getBoundingClientRect()
-      const tabBox = tab.getBoundingClientRect()
-      if (tabBox.left < box.left + 24) scroller.scrollLeft -= box.left + 24 - tabBox.left
-      else if (tabBox.right > box.right - 24) scroller.scrollLeft += tabBox.right - (box.right - 24)
+    const selected = scroller.querySelector('[aria-selected="true"]')
+    if (restoreFocus.current) {
+      selected?.focus({ preventScroll: true })
+      restoreFocus.current = false
     }
-    measure()
-  }, [value, tabs.length])
-
-  useEffect(() => {
-    const scroller = scrollerRef.current
-    if (!scroller) return
-    const observer = new ResizeObserver(measure)
+    const reveal = () => {
+      if (selected && scroller.clientWidth) {
+        const box = scroller.getBoundingClientRect()
+        const tab = selected.parentElement.getBoundingClientRect()
+        const margin = Math.min(24, Math.max(0, (box.width - tab.width) / 2))
+        if (tab.left < box.left + margin) scroller.scrollLeft -= box.left + margin - tab.left
+        else if (tab.right > box.right - margin) scroller.scrollLeft += tab.right - (box.right - margin)
+      }
+      measure()
+    }
+    reveal()
+    const observer = new ResizeObserver(reveal)
     observer.observe(scroller)
     return () => observer.disconnect()
-  }, [])
+  }, [value, tabs.length])
+
+  const onKeyDown = (event, index) => {
+    if (onMove && event.altKey && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+      event.preventDefault()
+      const target = tabs[index + (event.key === 'ArrowLeft' ? -1 : 1)]
+      if (target) onMove(tabs[index].value, target.value)
+      return
+    }
+    if (event.altKey || event.ctrlKey || event.metaKey) return
+    const count = tabs.length
+    const next = { ArrowLeft: (index + count - 1) % count, ArrowRight: (index + 1) % count, Home: 0, End: count - 1 }[event.key]
+    if (next !== undefined) {
+      event.preventDefault()
+      scrollerRef.current.querySelectorAll('[role="tab"]')[next].focus({ preventScroll: true })
+      onChange(tabs[next].value)
+    } else if ((event.key === 'Delete' || event.key === 'Backspace') && tabs[index].onClose) {
+      event.preventDefault()
+      restoreFocus.current = true
+      tabs[index].onClose()
+    }
+  }
 
   return (
-    <div className={cx('flex h-9 shrink-0 items-center gap-0.5 border-b border-line px-1.5', className)} role="tablist">
+    <div className={cx('@container flex h-9 shrink-0 items-center gap-0.5 border-b border-line px-1.5', className)}>
       <div
         ref={scrollerRef}
+        role="tablist"
+        aria-label={label}
         onScroll={measure}
         onWheel={(event) => {
-          // A plain mouse wheel scrolls the strip sideways.
           if (event.deltaY && !event.deltaX) event.currentTarget.scrollLeft += event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY
         }}
         className={cx(
-          'flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]',
+          'flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
           hidden.start && 'fade-start',
           hidden.end && 'fade-end',
         )}
       >
-        {tabs.map((tab) => {
-          const selected = tab.value === value
-          const Icon = tab.icon
+        {tabs.map(({ value: id, label, title, icon: Icon, onClose, pinned, unread }, index) => {
+          const selected = id === value
           return (
             <div
-              key={tab.value}
-              role="tab"
-              aria-selected={selected}
-              tabIndex={0}
-              onClick={() => onChange(tab.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') onChange(tab.value)
+              key={id}
+              draggable={!!onMove}
+              onDragStart={(event) => {
+                event.dataTransfer.effectAllowed = 'move'
+                event.dataTransfer.setData('text/plain', id)
+                setDragged(id)
               }}
+              onDragOver={(event) => {
+                if (!dragged || !!tabs.find((t) => t.value === dragged)?.pinned !== !!pinned) return
+                event.preventDefault()
+                setOver(id)
+              }}
+              onDrop={(event) => {
+                if (!dragged) return
+                event.preventDefault()
+                onMove(dragged, id)
+              }}
+              onDragEnd={() => { setDragged(null); setOver(null) }}
               onAuxClick={(event) => {
-                if (event.button === 1 && tab.onClose) tab.onClose()
+                if (event.button === 1) onClose?.()
               }}
-              title={tab.title || undefined}
               className={cx(
-                'group flex h-7 max-w-[220px] shrink-0 cursor-default items-center gap-1.5 rounded-md px-2.5 text-sm transition-colors',
-                selected ? 'bg-hover text-fg' : 'text-muted hover:text-fg',
+                dragged === id && 'opacity-50',
+                dragged && over === id && dragged !== id && 'ring-1 ring-inset ring-accent',
+                'group flex h-7 max-w-[min(220px,56cqw)] shrink-0 items-center rounded-md text-sm transition-colors',
+                selected ? 'bg-hover text-fg' : 'text-muted hover:bg-hover/60 hover:text-fg',
               )}
             >
-              {Icon ? <Icon size={14} strokeWidth={1.75} className="shrink-0" /> : null}
-              <span className="truncate">{tab.label}</span>
-              {tab.badge ? <span className="text-xs text-faint">{tab.badge}</span> : null}
-              {tab.onClose ? (
+              <button
+                type="button"
+                role="tab"
+                aria-controls={`panel-${encodeURIComponent(id)}`}
+                aria-selected={selected}
+                tabIndex={selected ? 0 : -1}
+                title={title}
+                onClick={() => onChange(id)}
+                onKeyDown={(event) => onKeyDown(event, index)}
+                className={cx('flex h-full min-w-0 items-center gap-1.5 rounded-md pl-2.5 outline-offset-[-2px]', onClose ? 'pr-1' : 'pr-2.5')}
+              >
+                {pinned ? <Pin size={13} className="shrink-0 text-accent" aria-label="Pinned" /> : <Icon size={14} strokeWidth={1.75} className="shrink-0" />}
+                <span className="truncate">{label}</span>
+                {unread && !selected && <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-label="New output" />}
+              </button>
+              {onClose && (
                 <button
                   type="button"
-                  aria-label={`Close ${tab.label}`}
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    tab.onClose()
+                  aria-label={`Close ${label}`}
+                  tabIndex={selected ? 0 : -1}
+                  onClick={() => {
+                    restoreFocus.current = true
+                    onClose()
                   }}
                   className={cx(
-                    '-mr-1 flex h-4 w-4 items-center justify-center rounded hover:bg-line',
-                    selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
+                    'mr-1 flex size-5 shrink-0 items-center justify-center rounded text-muted transition-opacity hover:bg-line hover:text-fg',
+                    !selected && 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100',
                   )}
                 >
-                  <X size={11} />
+                  <X size={12} strokeWidth={1.75} />
                 </button>
-              ) : null}
+              )}
             </div>
           )
         })}
       </div>
-      {trailing ? <div className="flex shrink-0 items-center gap-0.5">{trailing}</div> : null}
+      {afterTabs}
+      {trailing && <div className="ml-auto flex shrink-0 items-center gap-0.5">{trailing}</div>}
     </div>
   )
 }

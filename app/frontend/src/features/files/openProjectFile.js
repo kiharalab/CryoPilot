@@ -13,6 +13,7 @@ import { fileDestination, resolveFileLink } from './links'
 export async function openProjectFile(projectId, { root, path, name }) {
   const label = name || basename(path)
   const app = useApp.getState()
+  if (projectId !== app.projectId) return
   const destination = fileDestination(label)
   if (destination === 'viewer' && !label.toLowerCase().endsWith('.gz')) {
     app.showInViewer(viewerRequestForFile(api.fileUrl(projectId, root, path), root, path, label))
@@ -26,6 +27,7 @@ export async function openProjectFile(projectId, { root, path, name }) {
     } catch {
       // previewed as a table below
     }
+    if (useApp.getState().view !== app.view || useApp.getState().projectId !== projectId) return
     if (useDaq.getState().results?.some((result) => result.path === path)) {
       app.openDaq(path)
       return
@@ -71,6 +73,7 @@ export async function openFileLink(href, { projectId, workspace }) {
   } catch {
     // relative links still resolve
   }
+  if (useApp.getState().view !== app.view || useApp.getState().projectId !== projectId) return
   const file = resolveFileLink(href, { origin: window.location.origin, roots, workspace })
   if (!file) {
     app.toast({ title: 'This file is not in the project', description: String(href), tone: 'error' })

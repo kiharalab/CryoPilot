@@ -40,6 +40,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from . import daq, sequences
 from . import files as file_roots
 from .state import bus, processes, store
+from .store import NotFound
 
 TABS = ("viewer", "maps", "workflow", "daq", "sequence", "msa", "files")
 LAYER_KINDS = ("structure", "volume")
@@ -184,6 +185,8 @@ def _daq_panel(raw: Any, previous: dict[str, Any] | None) -> dict[str, Any] | No
         "metric": raw.get("metric") if raw.get("metric") in ("aa_mean", "aa") else "aa_mean",
         "shown": bool(raw.get("shown")),
     }
+    if raw.get("follow_latest"):
+        panel["follow_latest"] = True
     # The scored model and map an agent named stay with the table.
     if previous and previous.get("path") == panel["path"]:
         for name in ("model", "map"):
@@ -215,17 +218,42 @@ def _session_workspace(session: dict[str, Any]) -> tuple[dict[str, Any], Path]:
     return project, file_roots.modeling_workspace(project["slug"]).resolve()
 
 
+def _belongs_to_project(url: str, project_id: str) -> bool:
+    if url.startswith("https://"):
+        return True
+    path = urlsplit(url).path
+    if path in (f"/api/projects/{project_id}/files/raw", f"/api/projects/{project_id}/daq/structure"):
+        return True
+    match = re.fullmatch(r"/api/sessions/([^/]+)/cryosparc/volume", path)
+    if match:
+        try:
+            return store.get_session(match[1])["project_id"] == project_id
+        except NotFound:
+            pass
+    return False
+
+
+def _scoped(state: dict[str, Any], project_id: str) -> dict[str, Any]:
+    """Discard foreign layers and their picks from pre-0.6.7 workbench saves."""
+    layers = (state.get("viewer") or {}).get("layers") or []
+    local = [layer for layer in layers if _belongs_to_project(layer["url"], project_id)]
+    if len(local) != len(layers):
+        return {**state, "viewer": {"layers": local}}
+    return state
+
+
 def state_view(session_id: str) -> dict[str, Any]:
     revision, state = store.get_workbench(session_id)
-    return {**state, "revision": revision}
+    return {**_scoped(state, store.get_session(session_id)["project_id"]), "revision": revision}
 
 
 def _publish(session_id: str, revision: int, state: dict[str, Any], origin: str) -> None:
+    state = _scoped(state, store.get_session(session_id)["project_id"])
     bus.publish(session_id, {"type": "workbench", "state": {**state, "revision": revision}, "origin": origin})
 
 
 # ------------------------------------------------------------- from browsers
-def client_update(session: dict[str, Any], client_id: str, panels: dict[str, Any]) -> dict[str, Any]:
+def client_update(session: dict[str, Any], client_id: str, panels: dict[str, Any], revision: int | None = None) -> dict[str, Any]:
     """Merge what a browser reports. Panels it leaves out keep their stored state."""
 
     if not isinstance(panels, dict):
@@ -234,6 +262,8 @@ def client_update(session: dict[str, Any], client_id: str, panels: dict[str, Any
     def change(state: dict[str, Any]) -> dict[str, Any]:
         if "viewer" in panels:
             state["viewer"] = _viewer(panels["viewer"], state.get("viewer") or {})
+            if any(not _belongs_to_project(layer["url"], session["project_id"]) for layer in state["viewer"]["layers"]):
+                raise WorkbenchError("A viewer layer does not belong to this project.")
         if "daq" in panels:
             state["daq"] = _daq_panel(panels["daq"], state.get("daq"))
         if "sequence" in panels:
@@ -244,7 +274,11 @@ def client_update(session: dict[str, Any], client_id: str, panels: dict[str, Any
             state["tab"] = panels["tab"]
         return state
 
-    revision, state, changed = store.update_workbench(session["id"], change)
+    expected = revision
+    revision, state, changed = store.update_workbench(session["id"], change, expected_revision=expected)
+    state = _scoped(state, session["project_id"])
+    if not changed and expected is not None and revision != expected:
+        return {**state, "revision": revision, "conflict": True}
     if changed:
         _publish(session["id"], revision, state, _text(client_id, 100) or "user")
     return {**state, "revision": revision}
@@ -509,10 +543,10 @@ def _layer_source(project: dict[str, Any], layer: dict[str, Any]) -> dict[str, A
 
     parts = urlsplit(layer.get("url") or "")
     query = {key: values[0] for key, values in parse_qs(parts.query).items()}
-    if parts.path.endswith("/files/raw") and query.get("path"):
+    if not parts.netloc and parts.path == f"/api/projects/{project['id']}/files/raw" and query.get("path"):
         root = query.get("root") or "modeling"
         return {"path": query["path"]} if root == "modeling" else {"root": root, "path": query["path"]}
-    if parts.path.endswith("/daq/structure") and query.get("path"):
+    if not parts.netloc and parts.path == f"/api/projects/{project['id']}/daq/structure" and query.get("path"):
         return {"daq_scores": query["path"], "metric": query.get("metric") or "aa_mean"}
     return {"url": layer.get("url")}
 
@@ -522,7 +556,7 @@ def agent_view(session: dict[str, Any]) -> dict[str, Any]:
 
     project, workspace = _session_workspace(session)
     revision, state = store.get_workbench(session["id"])
-    viewer = state.get("viewer") or {}
+    viewer = _scoped(state, session["project_id"]).get("viewer") or {}
     layers = []
     for layer in viewer.get("layers") or []:
         entry = {"kind": "model" if layer["kind"] == "structure" else "map", "label": layer.get("label"),
@@ -608,7 +642,7 @@ def _snapshot(session, project, workspace, payload) -> dict[str, Any]:
             "or render_pdb for a picture made without the app."
         )
     revision, state = store.get_workbench(session["id"])
-    if not (state.get("viewer") or {}).get("layers"):
+    if not (_scoped(state, session["project_id"]).get("viewer") or {}).get("layers"):
         raise WorkbenchError("The viewer is empty; show a model or a map first")
     output = str(payload.get("output_path") or "").strip()
     if output:

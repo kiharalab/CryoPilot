@@ -82,7 +82,7 @@ def test_state_starts_empty_and_takes_a_browsers_panels(client, session):
         panels = {
             "viewer": {
                 "layers": [
-                    {"key": "file:modeling:m.cif", "kind": "structure", "url": "/api/projects/p/files/raw?root=modeling&path=m.cif", "label": "m.cif"},
+                    {"key": "file:modeling:m.cif", "kind": "structure", "url": f"/api/projects/{session['project_id']}/files/raw?root=modeling&path=m.cif", "label": "m.cif"},
                     {"key": "drop", "kind": "structure", "url": "blob:http://x/1", "label": "dropped.pdb"},
                     {"key": "bad", "kind": "structure", "url": "http://evil.example/x.cif"},
                 ],
@@ -113,6 +113,44 @@ def test_state_starts_empty_and_takes_a_browsers_panels(client, session):
         assert client.get(f"/api/sessions/{session['id']}/workbench").json()["revision"] == 2
     finally:
         listener.close()
+
+
+def test_old_browser_cannot_undo_newer_panel_changes(client, session):
+    url = f"/api/sessions/{session['id']}/workbench"
+    client.put(url, json={"revision": 0, "panels": {"tab": "viewer"}})
+    late = client.put(url, json={"revision": 0, "panels": {"tab": "sequence"}}).json()
+    assert late["conflict"] and late["tab"] == "viewer" and late["revision"] == 1
+
+
+def test_foreign_layers_rejected_and_old_saves_filtered(client, session):
+    url = f"/api/sessions/{session['id']}/workbench"
+    layer = {"key": "m", "kind": "structure", "url": "/api/projects/other/files/raw?root=modeling&path=model.cif"}
+    panels = {"viewer": {"layers": [layer], "focus": {"key": "m", "resnum": 47}}}
+    assert client.put(url, json={"panels": panels}).status_code == 400
+    store.update_workbench(session["id"], lambda _: panels)
+    assert client.get(url).json()["viewer"] == {"layers": []}
+    viewer = workbench.agent_view(session)["viewer"]
+    assert not viewer["layers"] and not viewer["focused_residue"]
+
+
+def test_similar_attachment_names_preserve_distinct_bytes(project, workspace):
+    import os
+    from concurrent.futures import ThreadPoolExecutor
+    from app.server import attachments
+
+    root = file_roots.root_path(project["slug"], "files")
+    inputs = []
+    for name in ("one", "two"):
+        path = root / name / "result.txt"
+        path.parent.mkdir()
+        path.write_text(name)
+        os.utime(path, (1000, 1000))
+        inputs.append({"type": "file", "root": "files", "path": f"{name}/result.txt"})
+    with ThreadPoolExecutor(4) as pool:
+        results = list(pool.map(lambda item: attachments.materialize(project, [item])[0], inputs * 2))
+    assert results[:2] == results[2:] and results[0] != results[1]
+    assert [(workspace / line.split(": ")[1]).read_text() for line in results[:2]] == ["one", "two"]
+    assert attachments.materialize(project, inputs) == results[:2]
 
 
 def test_a_bad_update_is_refused(client, session):

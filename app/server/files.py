@@ -18,6 +18,7 @@ import os
 import shutil
 import time
 from pathlib import Path
+from stat import S_ISLNK
 from typing import Any
 
 from .config import MODELING_SANDBOX_ROOT, MODELING_WORKSPACES_DIR, PROJECTS_DIR
@@ -289,24 +290,31 @@ def guess_mime(path: Path) -> str:
 
 
 # ----------------------------------------------------------------- listing
-def list_tree(slug: str, root: str) -> list[dict[str, Any]]:
+def list_tree(slug: str, root: str, query: str = "") -> list[dict[str, Any]]:
     """Every file under one of the writable roots, flattened (the old ``GET /files``)."""
 
-    base = root_path(slug, root)
+    base = root_path(slug, root).resolve()
     if not base.exists():
         return []
     entries: list[dict[str, Any]] = []
+    needle = query.strip().casefold()
     for dirpath, dirnames, filenames in os.walk(base):
         dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and not d.startswith("."))
         for filename in sorted(filenames):
             if filename.startswith("."):
                 continue
             full = Path(dirpath) / filename
-            try:
-                stat = full.stat()
-            except OSError:
+            relative = full.relative_to(base).as_posix()
+            if needle and needle not in relative.casefold():
                 continue
-            relative = str(full.relative_to(base))
+            try:
+                stat = full.lstat()
+                if S_ISLNK(stat.st_mode):
+                    if not _inside(base, full.resolve()):
+                        continue
+                    stat = full.stat()
+            except (OSError, RuntimeError):
+                continue
             entries.append(
                 {
                     "root": root,
@@ -317,7 +325,7 @@ def list_tree(slug: str, root: str) -> list[dict[str, Any]]:
                     "category": file_category(filename),
                 }
             )
-            if len(entries) >= MAX_ENTRIES:
+            if len(entries) >= (40 if needle else MAX_ENTRIES):
                 return entries
     return entries
 

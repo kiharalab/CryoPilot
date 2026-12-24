@@ -28,7 +28,6 @@ import {
   mapPathInWorkspace,
   modelName,
   resultFolder,
-  resultForPath,
   sameResult,
   showMap,
   showOnModel,
@@ -58,30 +57,16 @@ export function DaqPanel({ active }) {
 
   useEffect(() => {
     if (!shown || !projectId) return undefined
+    if (focusPath) {
+      // A named link stays pinned even when the file disappears.
+      select(focusPath)
+      clearDaqFocus()
+      return
+    }
     loadResults(projectId)
-    const timer = setInterval(() => loadResults(projectId), POLL_MS)
+    const timer = setInterval(() => { if (!document.hidden) loadResults(projectId) }, POLL_MS)
     return () => clearInterval(timer)
-  }, [shown, projectId, loadResults])
-
-  // "Open DAQ" in the conversation names a scores file: list the results again and pick it.
-  useEffect(() => {
-    if (!focusPath) return undefined
-    if (!projectId) {
-      clearDaqFocus()
-      return undefined
-    }
-    let cancelled = false
-    loadResults(projectId).then(() => {
-      if (cancelled) return
-      const match = resultForPath(useDaq.getState().results, focusPath)
-      // The newest result is followed automatically, as when it is picked from the list.
-      if (match) select(match === useDaq.getState().results[0] ? null : match.path)
-      clearDaqFocus()
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [focusPath, projectId, loadResults, select, clearDaqFocus])
+  }, [shown, projectId, focusPath, select, clearDaqFocus, loadResults])
 
   const fresh = storeProject === projectId
   const result = fresh ? currentResult(results, selected) : null
@@ -105,6 +90,15 @@ export function DaqPanel({ active }) {
     return <PanelSkeleton />
   }
 
+  if (!result && selected) {
+    return (
+      <EmptyState icon={FlaskConical} title="DAQ result unavailable"
+        action={<Button size="sm" onClick={() => select(null)}>Follow latest</Button>}>
+        {error || selected}
+      </EmptyState>
+    )
+  }
+
   if (!results.length) {
     return (
       <EmptyState
@@ -125,6 +119,10 @@ export function DaqPanel({ active }) {
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-10 shrink-0 items-center gap-1 border-b border-line px-2">
         <ResultPicker results={results} current={result} />
+        <Button size="sm" variant="ghost" aria-pressed={!selected} onClick={() => select(selected ? null : result.path)}
+          title={selected ? 'Always show the latest result' : 'Pin this result'}>
+          {selected ? 'Follow latest' : 'Following latest'}
+        </Button>
         <IconButton icon={RefreshCw} label="Refresh" size="sm" disabled={loading} onClick={() => loadResults(projectId)} />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -191,7 +189,7 @@ function ResultPicker({ results, current }) {
       </PopoverTrigger>
       <PopoverContent align="start" className="w-[min(420px,calc(100vw-32px))] p-1">
         <ul className="max-h-80 overflow-y-auto" role="listbox" aria-label="DAQ results">
-          {results.map((result, index) => {
+          {results.map((result) => {
             const chosen = sameResult(result, current)
             return (
               <li key={`${result.path}@${result.modified}`}>
@@ -200,8 +198,7 @@ function ResultPicker({ results, current }) {
                   role="option"
                   aria-selected={chosen}
                   onClick={() => {
-                    // The newest result is followed automatically until another one is picked.
-                    select(index === 0 ? null : result.path)
+                    select(result.path)
                     setOpen(false)
                   }}
                   className={cx('flex w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-left hover:bg-hover', chosen && 'bg-hover')}

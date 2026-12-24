@@ -359,11 +359,13 @@ class AppStore:
             return 0, {}
         return int(row["revision"]), json.loads(row["state_json"] or "{}")
 
-    def update_workbench(self, session_id: str, change) -> tuple[int, dict[str, Any], bool]:
+    def update_workbench(self, session_id: str, change, *, expected_revision: int | None = None) -> tuple[int, dict[str, Any], bool]:
         """Apply ``change(state) -> new state`` atomically. The revision goes up only when the state changed."""
 
         with self._lock:
             revision, state = self.get_workbench(session_id)
+            if expected_revision is not None and revision != expected_revision:
+                return revision, state, False
             updated = change(json.loads(json.dumps(state)))
             if updated == state:
                 return revision, state, False

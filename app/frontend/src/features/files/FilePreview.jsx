@@ -26,7 +26,7 @@ import {
 const LINE_CHUNK = 2000
 const ROW_CHUNK = 500
 
-export function FilePreview({ file }) {
+export function FilePreview({ file, active }) {
   const projectId = useApp((state) => state.projectId)
   const toast = useApp((state) => state.toast)
   const showInViewer = useApp((state) => state.showInViewer)
@@ -38,30 +38,43 @@ export function FilePreview({ file }) {
   const url = api.fileUrl(projectId, file.root, file.path)
   const root = roots?.find((entry) => entry.key === file.root)
 
-  // Size and modification time come from the parent folder's listing.
   const [meta, setMeta] = useState({ entry: null, missing: false })
   const [revision, setRevision] = useState(0)
   const [mode, setMode] = useState(kind === 'markdown' ? 'rendered' : kind === 'structure' ? 'card' : 'text')
   const [wrap, setWrap] = useState(false)
   const [imageSize, setImageSize] = useState(null)
 
+  // Keep scroll position until the user explicitly chooses the newer version.
   useEffect(() => {
+    if (!active) return
     let cancelled = false
-    api
-      .listDir(projectId, file.root, parentPath(file.path))
-      .then((data) => {
+    let pending = false
+    const check = async () => {
+      if (document.hidden || pending) return
+      pending = true
+      try {
+        const entry = await api.fileStat(projectId, file.root, file.path)
         if (cancelled) return
-        const entries = data.entries || []
-        const entry = entries.find((item) => item.path === file.path) || entries.find((item) => item.name === name) || null
-        setMeta({ entry, missing: !entry })
-      })
-      .catch(() => {
-        if (!cancelled) setMeta({ entry: null, missing: false })
-      })
+        setMeta((old) => {
+          if (!old.entry || old.missing || old.revision !== revision) return { entry, revision }
+          const changed = old.entry.version !== entry.version
+          return old.changed === changed ? old : { ...old, changed }
+        })
+      } catch (err) {
+        if (!cancelled && err.status === 404) setMeta({ missing: true })
+      } finally {
+        pending = false
+      }
+    }
+    check()
+    const timer = setInterval(check, 12000)
+    document.addEventListener('visibilitychange', check)
     return () => {
       cancelled = true
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', check)
     }
-  }, [projectId, file.root, file.path, name, revision])
+  }, [projectId, file.root, file.path, revision, active])
 
   const copyPath = async () => {
     const path = absolutePath(root?.path, file.path)
@@ -80,6 +93,8 @@ export function FilePreview({ file }) {
   const textMode = kind === 'text' || (kind === 'markdown' && mode === 'source') || (kind === 'structure' && mode === 'text')
   const dir = parentPath(file.path)
 
+  // A restored background tab should not fetch or render a potentially large file.
+  if (!active && !meta.entry) return null
   if (meta.missing) {
     return (
       <EmptyState
@@ -97,13 +112,13 @@ export function FilePreview({ file }) {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="@container flex h-full min-h-0 flex-col">
       <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line pl-3 pr-1.5">
         <p className="min-w-0 flex-1 truncate text-sm" title={absolutePath(root?.path, file.path)}>
           {dir ? <span className="text-muted">{dir}/</span> : null}
           <span className="font-medium text-fg">{name}</span>
         </p>
-        <span className="hidden shrink-0 gap-3 text-xs tabular-nums text-faint sm:flex">
+        <span className="hidden shrink-0 gap-3 text-xs tabular-nums text-faint @md:flex">
           {imageSize ? <span>{`${imageSize.width} × ${imageSize.height}`}</span> : null}
           {meta.entry?.size !== undefined && meta.entry?.size !== null ? <span>{formatBytes(meta.entry.size)}</span> : null}
         </span>
@@ -143,6 +158,12 @@ export function FilePreview({ file }) {
         </div>
       </div>
 
+      {meta.changed && (
+        <div role="status" className="flex items-center justify-between border-b border-line bg-subtle px-3 py-1 text-xs text-muted">
+          Changed on disk
+          <Button size="sm" variant="ghost" onClick={() => setRevision((value) => value + 1)}>Load changes</Button>
+        </div>
+      )}
       {kind === 'image' ? (
         <ImageBody key={revision} url={revision ? `${url}&v=${revision}` : url} name={name} onSize={setImageSize} />
       ) : kind === 'table' ? (

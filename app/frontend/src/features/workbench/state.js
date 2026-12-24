@@ -146,7 +146,7 @@ export function comparable(panels) {
       selection: (viewer.selection?.residues || []).map(comparableResidue),
     }
   }
-  if ('daq' in panels) out.daq = panels.daq ? { path: panels.daq.path, metric: panels.daq.metric || 'aa_mean', shown: Boolean(panels.daq.shown) } : null
+  if ('daq' in panels) out.daq = panels.daq ? { path: panels.daq.path, metric: panels.daq.metric || 'aa_mean', shown: Boolean(panels.daq.shown), follow_latest: Boolean(panels.daq.follow_latest) } : null
   for (const name of ['sequence', 'msa']) {
     if (!(name in panels)) continue
     const panel = panels[name]

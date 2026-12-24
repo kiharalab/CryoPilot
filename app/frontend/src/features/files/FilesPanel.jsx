@@ -40,6 +40,7 @@ import {
   Tip,
 } from '../../components/ui'
 import { useTerminals } from '../terminal/terminals'
+import { fileTabId } from '../workbench/tabs'
 import { useProjectRoots, useRootsStore } from './roots'
 import { openProjectFile } from './openProjectFile'
 import { absolutePath, downloadUrl, fileIcon, isModelingInput, isViewable, parentPath, viewerRequestForFile } from './fileTypes'
@@ -77,7 +78,8 @@ function Explorer({ projectId, shown }) {
   const showInViewer = useApp((state) => state.showInViewer)
   const navigate = useApp((state) => state.navigate)
   const setBottomTab = useApp((state) => state.setBottomTab)
-  const workbenchTab = useApp((state) => state.workbenchTab)
+  const tabs = useApp((state) => state.workbenchTabs)
+  const previews = useMemo(() => new Set(tabs.filter((tab) => tab.file).map((tab) => tab.value)), [tabs])
   const { roots, error: rootsError, reload: reloadRoots } = useProjectRoots(projectId)
 
   const [started, setStarted] = useState(false)
@@ -257,9 +259,10 @@ function Explorer({ projectId, shown }) {
     setDeleting(true)
     try {
       await api.deleteFile(projectId, root.key, entry.path)
+      if (useApp.getState().projectId !== projectId) return
       const inside = (path) => path === entry.path || (entry.type === 'dir' && path.startsWith(`${entry.path}/`))
-      for (const file of useApp.getState().openFiles) {
-        if (file.root === root.key && inside(file.path)) closeFile(file)
+      for (const { file } of useApp.getState().workbenchTabs) {
+        if (file?.root === root.key && inside(file.path)) closeFile(file)
       }
       if (isViewable(entry.name)) showInViewer({ kind: 'remove', key: `file:${root.key}:${entry.path}` })
       if (entry.type === 'dir') {
@@ -424,7 +427,7 @@ function Explorer({ projectId, shown }) {
                 <EntryRow
                   key={row.key}
                   row={row}
-                  selected={workbenchTab === `file:${row.root.key}:${row.entry.path}`}
+                  previewed={previews.has(fileTabId({ root: row.root.key, path: row.entry.path }))}
                   onActivate={() => activate(row.root, row.entry)}
                   onToggle={(open) => {
                     if (open !== row.open) toggle(row.root.key, row.entry.path)
@@ -629,14 +632,14 @@ function RootRow({ row, first, onToggle, onRefresh, onMenu }) {
   )
 }
 
-function EntryRow({ row, selected, onActivate, onToggle, onMenu }) {
+function EntryRow({ row, previewed, onActivate, onToggle, onMenu }) {
   const { entry, depth, open } = row
   const isDir = entry.type === 'dir'
   const Icon = isDir ? (open ? FolderOpen : Folder) : fileIcon(entry.name)
   const viewable = !isDir && isViewable(entry.name)
   return (
     <div
-      className={cx('group flex h-7 items-center rounded-md pr-1', selected ? 'bg-hover' : 'hover:bg-hover')}
+      className="group flex h-7 items-center rounded-md pr-1 hover:bg-hover"
       style={{ paddingLeft: indent(depth) }}
       onContextMenu={onMenu}
     >
@@ -662,6 +665,7 @@ function EntryRow({ row, selected, onActivate, onToggle, onMenu }) {
         )}
         <Icon size={15} strokeWidth={1.75} className={cx('shrink-0', viewable ? 'text-accent-text' : 'text-muted')} />
         <span className="truncate">{entry.name}</span>
+        {previewed && <span className="size-1 shrink-0 rounded-full bg-accent" title="Open in a tab" />}
       </button>
       {!isDir && entry.size !== undefined && entry.size !== null ? (
         <span className="shrink-0 pl-2 pr-1 text-xs tabular-nums text-faint group-hover:hidden group-focus-within:hidden">{formatBytes(entry.size)}</span>

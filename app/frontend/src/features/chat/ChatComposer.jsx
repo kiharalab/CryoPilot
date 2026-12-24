@@ -1,9 +1,10 @@
 // The message box under a conversation. Sends follow-up messages (with
 // attachments for the modeling agent), stops a running turn, and explains
 // what is missing when the server refuses a message.
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { forwardRef, useImperativeHandle, useRef, useState } from 'react'
 import { CircleAlert, X } from 'lucide-react'
 import { api } from '../../lib/api'
+import { read, readJSON, write, writeJSON } from '../../lib/storage'
 import { cx } from '../../lib/cx'
 import { useApp } from '../../store/app'
 import { Composer } from '../../components/Composer'
@@ -23,23 +24,6 @@ export const SETUP_ACTIONS = {
 
 function draftKey(sessionId) {
   return `cryopilot-draft:${sessionId}`
-}
-
-function readDraft(sessionId) {
-  try {
-    return localStorage.getItem(draftKey(sessionId)) || ''
-  } catch {
-    return ''
-  }
-}
-
-function writeDraft(sessionId, text) {
-  try {
-    if (text) localStorage.setItem(draftKey(sessionId), text)
-    else localStorage.removeItem(draftKey(sessionId))
-  } catch {
-    // private window; the draft is simply not kept
-  }
 }
 
 function placeholderFor(kind, { active, paused, alive, resumable, reconstructionSupported }) {
@@ -95,37 +79,37 @@ export const ChatComposer = forwardRef(function ChatComposer(
   const patchSession = useApp((state) => state.patchSession)
   const openSettings = useApp((state) => state.openSettings)
   const reconstructionSupported = useApp((state) => state.setup?.platform?.reconstruction_supported)
-  const [draft, setDraft] = useState(() => readDraft(session.id))
-  const [attachments, setAttachments] = useState([])
+  const key = draftKey(session.id)
+  const filesKey = key + ':files'
+  const [draft, setDraft] = useState(() => read(key, ''))
+  const [attachments, setAttachments] = useState(() => readJSON(filesKey, []))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [spendingOpen, setSpendingOpen] = useState(false)
   const composerRef = useRef(null)
   const modeling = session.kind === 'modeling'
 
-  useImperativeHandle(
-    ref,
-    () => ({
-      focus: () => composerRef.current?.focus(),
-      restore: (text) => setDraft((current) => (current.trim() ? current : text)),
-    }),
-    [],
-  )
+  // Persist edits, not renders. A second window can be editing this session
+  // while the first one finishes sending.
+  const edit = (value) => {
+    write(key, value || null)
+    setDraft(value)
+  }
+  const attach = (files) => {
+    writeJSON(filesKey, files.length ? files : null)
+    setAttachments(files)
+  }
+  useImperativeHandle(ref, () => ({
+    focus: () => composerRef.current?.focus(),
+    restore: (text) => { if (!draft.trim()) edit(text) },
+  }))
 
-  useEffect(() => {
-    writeDraft(session.id, draft)
-  }, [session.id, draft])
-
-  const chips = attachments.map((attachment) => attachmentChip(attachment))
-
+  const chips = attachments.map(attachmentChip)
   const addAttachment = (attachment) => {
-    const key = attachmentChip(attachment).key
-    setAttachments((current) => (current.some((entry) => attachmentChip(entry).key === key) ? current : [...current, attachment]))
+    const id = attachmentChip(attachment).key
+    if (!chips.some((chip) => chip.key === id)) attach([...attachments, attachment])
   }
-
-  const removeAttachment = (key) => {
-    setAttachments((current) => current.filter((entry) => attachmentChip(entry).key !== key))
-  }
+  const removeAttachment = (id) => attach(attachments.filter((file) => attachmentChip(file).key !== id))
 
   const submit = async () => {
     const text = draft.trim()
@@ -138,11 +122,11 @@ export const ChatComposer = forwardRef(function ChatComposer(
       const updated = await api.sendMessage(sessionId, text, modeling ? attachments.map(attachmentPayload) : [])
       if (updated?.id) patchSession(updated)
       onSent?.({ text, attachments, baseline })
-      // Cleared in storage directly too: if the user has left this session
-      // meanwhile, the composer is gone and its draft effect will not run.
-      writeDraft(sessionId, '')
-      setDraft('')
-      setAttachments([])
+      // A slow send may finish after the next edit or after we left this session.
+      if (read(key) === draft) write(key, null)
+      if (read(filesKey) === JSON.stringify(attachments)) write(filesKey, null)
+      setDraft((current) => current === draft ? '' : current)
+      setAttachments((current) => current.filter((file) => !attachments.includes(file)))
     } catch (err) {
       setError({ message: err.message, setup: err.setup, spendingLimit: Boolean(err.data?.spending_limit) })
     } finally {
@@ -174,7 +158,7 @@ export const ChatComposer = forwardRef(function ChatComposer(
       <Composer
         ref={composerRef}
         value={draft}
-        onChange={setDraft}
+        onChange={edit}
         onSubmit={submit}
         canSubmit={Boolean(draft.trim()) || (modeling && attachments.length > 0)}
         running={active || paused}

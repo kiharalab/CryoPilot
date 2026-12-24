@@ -26,7 +26,7 @@ async def put_workbench(session_id: str, request: Request) -> dict[str, Any]:
     if not isinstance(body, dict):
         raise api_error(400, "Send {client_id, panels}")
     try:
-        return await run_in_threadpool(workbench.client_update, session, str(body.get("client_id") or ""), body.get("panels"))
+        return await run_in_threadpool(workbench.client_update, session, str(body.get("client_id") or ""), body.get("panels"), body.get("revision"))
     except workbench.WorkbenchError as exc:
         raise api_error(400, str(exc))
 

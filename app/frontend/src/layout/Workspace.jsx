@@ -3,7 +3,8 @@
 // workbench, and the terminal also collapse from the keyboard. On a narrow
 // screen, such as a phone, the sidebar and the right column open over the
 // conversation instead.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Group, Panel, Separator, useDefaultLayout, useGroupRef, usePanelRef } from 'react-resizable-panels'
 import { useApp } from '../store/app'
 import { cx } from '../lib/cx'
@@ -12,6 +13,7 @@ import { SettingsDialog } from '../features/settings/SettingsDialog'
 import { startWorkbenchSync } from '../features/workbench/store'
 import { Sidebar } from './Sidebar'
 import { MainColumn } from './MainColumn'
+import { QuickOpen } from './QuickOpen'
 import { RightColumn } from './RightColumn'
 
 const safeStorage = {
@@ -41,7 +43,7 @@ const DEFAULT_SPLIT = { workbench: 64, bottom: 36 }
 const COMPACT_QUERY = '(max-width: 919px)'
 
 /** Shortcuts that also work while typing; the others leave text fields alone. */
-const TYPING_SHORTCUTS = new Set(['k', ','])
+const TYPING_SHORTCUTS = new Set(['k', ',', 'p', 'shift+e'])
 
 function isTextEntry(target) {
   if (!(target instanceof HTMLElement)) return false
@@ -63,26 +65,21 @@ function useMediaQuery(query) {
 
 /**
  * Keeps a collapsible panel of the column group in step with an open/closed
- * flag in the store. `preferred` (a Panel size: pixels as a number, percent as
- * a string) is the size it reopens at when it would otherwise come back much
- * smaller. Sizes reported before the first sync are ignored, so a restored
- * layout or the first measurement cannot override the store.
+ * flag in the store. Once measured, expand() restores the user's own split.
+ * Only use the default size when starting with a collapsed saved layout.
  */
-function useCollapsible(panelRef, groupElementRef, open, setOpen, preferred) {
+function useCollapsible(panelRef, open, setOpen, preferred) {
   const synced = useRef(false)
   useEffect(() => {
     const panel = panelRef.current
     if (!panel) return
     if (open && panel.isCollapsed()) {
-      panel.expand()
-      // The panel still measures 0 px until it re-renders, so compare percentages of the group.
-      const groupWidth = groupElementRef.current?.offsetWidth || 0
-      const percent = typeof preferred === 'number' ? (groupWidth ? (preferred / groupWidth) * 100 : 0) : parseFloat(preferred)
-      if (panel.getSize().asPercentage < percent * 0.6) panel.resize(preferred)
+      if (synced.current) panel.expand()
+      else panel.resize(preferred)
     }
     if (!open && !panel.isCollapsed()) panel.collapse()
     synced.current = true
-  }, [open, panelRef, groupElementRef, preferred])
+  }, [open, panelRef, preferred])
   return (size) => {
     if (!synced.current) return
     const collapsed = size.inPixels < 1
@@ -103,8 +100,25 @@ export function Workspace() {
   const navigate = useApp((state) => state.navigate)
   const compact = useMediaQuery(COMPACT_QUERY)
 
+  // Move the same workbench between layouts. Remounting it at the breakpoint
+  // would dispose the Mol* scene and reset every open preview.
+  const [workbenchHost] = useState(() => {
+    const host = document.createElement('div')
+    host.className = 'h-full'
+    return host
+  })
+  const mountWorkbench = useCallback((slot) => slot?.append(workbenchHost), [workbenchHost])
+  const Layout = compact ? Overlays : Columns
+
   useEffect(() => {
-    loadProjects().catch((err) => toast({ title: 'Could not load projects', description: err.message, tone: 'error' }))
+    const url = new URL(window.location.href)
+    const session = url.searchParams.get('session')
+    loadProjects(session).then(() => {
+      if (session) {
+        url.searchParams.delete('session')
+        window.history.replaceState(null, '', url)
+      }
+    }).catch((err) => toast({ title: 'Could not load projects', description: err.message, tone: 'error' }))
   }, [loadProjects, toast])
 
   const shortcuts = useMemo(
@@ -113,6 +127,8 @@ export function Workspace() {
       j: () => toggleBottom(),
       '\\': () => toggleWorkbench(),
       ',': () => openSettings(),
+      p: () => useApp.setState({ quickOpen: true }),
+      'shift+e': () => useApp.getState().reopenWorkbenchTab(),
       k: () => navigate({ name: 'home' }),
     }),
     [toggleSidebar, toggleBottom, toggleWorkbench, openSettings, navigate],
@@ -120,8 +136,8 @@ export function Workspace() {
 
   useEffect(() => {
     const onKeyDown = (event) => {
-      if (event.defaultPrevented || !hasModKey(event) || event.altKey || event.shiftKey) return
-      const key = event.key.toLowerCase()
+      if (event.defaultPrevented || !hasModKey(event) || event.altKey) return
+      const key = (event.shiftKey ? 'shift+' : '') + event.key.toLowerCase()
       const action = shortcuts[key]
       if (!action) return
       const target = event.target instanceof Element ? event.target : null
@@ -137,14 +153,16 @@ export function Workspace() {
 
   return (
     <div className="flex h-full bg-canvas text-fg">
-      {compact ? <Overlays /> : <Columns />}
+      <Layout mountWorkbench={mountWorkbench} />
+      {createPortal(<RightColumn.Workbench />, workbenchHost)}
+      <QuickOpen compact={compact} />
       <SettingsDialog />
     </div>
   )
 }
 
 /** Wide screens: the three columns side by side, with draggable dividers. */
-function Columns() {
+function Columns({ mountWorkbench }) {
   const sidebarOpen = useApp((state) => state.sidebarOpen)
   const workbenchOpen = useApp((state) => state.workbenchOpen)
   const bottomOpen = useApp((state) => state.bottomOpen)
@@ -152,12 +170,11 @@ function Columns() {
   const toggleWorkbench = useApp((state) => state.toggleWorkbench)
   const toggleBottom = useApp((state) => state.toggleBottom)
 
-  const columnsRef = useRef(null)
   const sidebarRef = usePanelRef()
   const rightRef = usePanelRef()
   const innerRef = useGroupRef()
 
-  const outer = useDefaultLayout({ id: 'cryopilot-columns', storage: safeStorage })
+  const outer = useDefaultLayout({ id: 'cryopilot-columns', storage: safeStorage, onlySaveAfterUserInteractions: true })
   // Only the user's own split is saved; the full-height layouts below come from the store.
   const inner = useDefaultLayout({ id: 'cryopilot-right', storage: safeStorage, onlySaveAfterUserInteractions: true })
   const split = useRef(null)
@@ -170,10 +187,9 @@ function Columns() {
   // terminal is open. Inside it the two always fill the height, so they are
   // laid out from the store instead of collapsing one by one.
   const rightOpen = workbenchOpen || bottomOpen
-  const onSidebarResize = useCollapsible(sidebarRef, columnsRef, sidebarOpen, toggleSidebar, 264)
+  const onSidebarResize = useCollapsible(sidebarRef, sidebarOpen, toggleSidebar, 264)
   const onRightResize = useCollapsible(
     rightRef,
-    columnsRef,
     rightOpen,
     (open) => {
       if (!open) {
@@ -216,7 +232,6 @@ function Columns() {
     <Group
       orientation="horizontal"
       id="cryopilot-columns"
-      elementRef={columnsRef}
       defaultLayout={outer.defaultLayout}
       onLayoutChanged={outer.onLayoutChanged}
     >
@@ -248,7 +263,7 @@ function Columns() {
           onLayoutChanged={onInnerLayoutChanged}
         >
           <Panel id="workbench" defaultSize="64%" minSize={160} collapsible collapsedSize={0}>
-            <RightColumn.Workbench />
+            <div ref={mountWorkbench} className="h-full" />
           </Panel>
           <Separator className="resize-handle" />
           <Panel id="bottom" defaultSize="36%" minSize={120} collapsible collapsedSize={0}>
@@ -265,7 +280,7 @@ function Columns() {
  * over it, and the workbench and terminal cover it. Both stay mounted while
  * hidden, so Mol* scenes and terminals survive closing them.
  */
-function Overlays() {
+function Overlays({ mountWorkbench }) {
   const view = useApp((state) => state.view)
   const projectId = useApp((state) => state.project?.id)
   const sidebarOpen = useApp((state) => state.sidebarOpen)
@@ -279,13 +294,13 @@ function Overlays() {
   // Open panels would hide the conversation, so start with all of them closed
   // (before the first paint, so they do not flash open).
   useLayoutEffect(() => {
-    toggleWorkbench(false)
     toggleBottom(false)
-  }, [toggleWorkbench, toggleBottom])
-  // Choosing a session or a project in the sidebar shows it.
+  }, [toggleBottom])
+  // A restored desktop layout should never cover the conversation on a phone.
   useLayoutEffect(() => {
     toggleSidebar(false)
-  }, [view, projectId, toggleSidebar])
+    toggleWorkbench(false)
+  }, [view, projectId, toggleSidebar, toggleWorkbench])
 
   useEffect(() => {
     if (!sidebarOpen && !rightOpen) return undefined
@@ -308,9 +323,7 @@ function Overlays() {
     <div className="relative h-full min-w-0 flex-1">
       <MainColumn />
       <div className={cx('fixed inset-0 z-40 flex flex-col bg-canvas', !rightOpen && 'invisible')} inert={!rightOpen}>
-        <div className={cx('min-h-0', !workbenchOpen ? 'hidden' : bottomOpen ? 'flex-[64]' : 'flex-1')}>
-          <RightColumn.Workbench />
-        </div>
+        <div ref={mountWorkbench} className={cx('min-h-0', !workbenchOpen ? 'hidden' : bottomOpen ? 'flex-[64]' : 'flex-1')} />
         <div className={cx('min-h-0', !bottomOpen ? 'hidden' : workbenchOpen ? 'flex-[36] border-t border-line' : 'flex-1')}>
           <RightColumn.Bottom />
         </div>

@@ -341,7 +341,7 @@ function Conversation({ session }) {
         <p className="mt-3 text-sm text-faint">Stopped</p>
       ) : null}
       {empty && !resumable ? (
-        kind === 'reconstruction' && !harnessId ? (
+        kind === 'reconstruction' && !harnessId && !running ? (
           <EmptyState
             icon={MessageSquare}
             title="This session did not start"
@@ -356,7 +356,7 @@ function Conversation({ session }) {
           </EmptyState>
         ) : (
           <EmptyState icon={MessageSquare} title="No messages yet" className="min-h-60">
-            Send a message to start the agent.
+            {running ? 'Send a message to continue.' : 'Send a message to start the agent.'}
           </EmptyState>
         )
       ) : null}
@@ -396,6 +396,11 @@ function Conversation({ session }) {
       <CallsContext.Provider value={stream.recursiveCalls}>
         <div className="flex h-full flex-col">
           {body}
+          {!stream.connected && !stream.error && !active && (
+            <p role="status" className="px-4 py-1 text-center text-xs text-warning">
+              {navigator.onLine ? 'Reconnecting…' : 'Offline'} · Session updates are paused
+            </p>
+          )}
           <div className="shrink-0 pb-4 pt-1">
             <div className={COLUMN}>
               {session.view_only ? (

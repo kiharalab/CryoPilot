@@ -126,6 +126,30 @@ def test_roots_and_one_level_tree(client, project, tmp_path):
     assert {entry["path"] for entry in flat["files"]} >= {"data/model.pdb", "outputs/notes.md"}
 
 
+def test_quick_open_and_preview_changes(client, project, tmp_path):
+    base = f"/api/projects/{project['id']}/files"
+    workspace = workspace_of(project)
+    path = workspace / "data" / "scores.csv"
+    path.write_text("A,1")
+    (workspace / "data" / "other.csv").touch()
+    outside = tmp_path / "scores.csv"
+    outside.touch()
+    (workspace / "data" / "scores-link.csv").symlink_to(outside)
+    results = client.get(base, params={"q": "DATA/scores"}).json()["files"]
+    assert [(f["root"], f["path"]) for f in results] == [("modeling", "data/scores.csv")]
+
+    params = {"root": "modeling", "path": "data/scores.csv"}
+    original = client.get(f"{base}/stat", params=params).json()
+    replacement = workspace / "replacement.csv"
+    replacement.write_text("B,2")
+    replacement.replace(path)
+    current = client.get(f"{base}/stat", params=params).json()
+    assert original["size"] == current["size"] == 3
+    assert original["version"] != current["version"]
+    path.unlink()
+    assert client.get(f"{base}/stat", params=params).status_code == 404
+
+
 def test_text_table_raw_upload_and_delete(client, project):
     workspace = workspace_of(project)
     base = f"/api/projects/{project['id']}/files"

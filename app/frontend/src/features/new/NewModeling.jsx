@@ -6,6 +6,7 @@ import { ClipboardCheck, Gauge, Hammer, Layers, LoaderCircle, Plus, Upload, Wren
 import { api } from '../../lib/api'
 import { cx } from '../../lib/cx'
 import { formatRelative, formatResolution } from '../../lib/format'
+import { readJSON, writeJSON } from '../../lib/storage'
 import { useApp } from '../../store/app'
 import { Composer } from '../../components/Composer'
 import { InlineError } from '../../components/ui'
@@ -66,8 +67,13 @@ export function NewModeling({ initialAttachments }) {
   const openSession = useApp((state) => state.openSession)
   const toast = useApp((state) => state.toast)
 
-  const [text, setText] = useState('')
-  const [attachments, setAttachments] = useState(() => mergeAttachments([], initialAttachments))
+  const draftKey = 'cryopilot-new-modeling:' + project.id
+  const [draft] = useState(() => readJSON(draftKey, {}))
+  const [text, setText] = useState(draft.text || '')
+  const [attachments, setAttachments] = useState(() => mergeAttachments(draft.attachments || [], initialAttachments))
+  useEffect(() => {
+    writeJSON(draftKey, text || attachments.length ? { text, attachments } : null)
+  }, [draftKey, text, attachments])
   const [pending, setPending] = useState([]) // uploads in flight: [{key, name}]
   const [starting] = useState(() =>
     startingChoice(setup?.defaults?.modeling_model || 'gpt-5.5', setup?.defaults?.modeling_effort || 'high', setup?.my_models),
@@ -165,6 +171,8 @@ export function NewModeling({ initialAttachments }) {
         return
       }
       patchSession(session)
+      const saved = readJSON(draftKey)
+      if (saved?.text === text && JSON.stringify(saved.attachments) === JSON.stringify(attachments)) writeJSON(draftKey, null)
       openSession(session.id)
     } catch (err) {
       setSubmitError({ message: err.fields?.prompt ? 'Describe what the modeling agent should do.' : err.message, setup: err.setup })

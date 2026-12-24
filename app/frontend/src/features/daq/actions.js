@@ -21,23 +21,6 @@ export function resultFolder(result) {
   return parts.join('/')
 }
 
-/**
- * The result a scores path names (newest first in `results`): that file, else
- * the newest result in its folder, else the newest in the run's output folder
- * when the path names a candidate folder DAQ did not write.
- */
-export function resultForPath(results, path) {
-  if (!results?.length || !path) return null
-  const exact = results.find((result) => result.path === path)
-  if (exact) return exact
-  const folder = resultFolder({ path })
-  const inFolder = results.find((result) => resultFolder(result) === folder)
-  if (inFolder) return inFolder
-  // run_daq writes each scored model to a candidate_NNN folder under its output folder.
-  const run = /^(.+)\/candidate_\d+$/.exec(folder)?.[1]
-  return run ? results.find((result) => resultFolder(result).startsWith(`${run}/`)) || null : null
-}
-
 /** Same scores file at the same modification time. */
 export function sameResult(a, b) {
   return Boolean(a && b && a.path === b.path && (a.modified ?? null) === (b.modified ?? null))

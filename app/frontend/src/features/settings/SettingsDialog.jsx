@@ -86,6 +86,9 @@ const THEME_OPTIONS = [
 ]
 
 const SHORTCUTS = [
+  { label: 'Quick Open', keys: [modKeyLabel, 'P'] },
+  { label: 'Reopen closed workbench tab', keys: [modKeyLabel, 'Shift', 'E'] },
+  { label: 'Move a focused tab', keys: ['Alt', '← / →'] },
   { label: 'New session', keys: [modKeyLabel, 'K'] },
   { label: 'Show or hide the sidebar', keys: [modKeyLabel, 'B'] },
   { label: 'Show or hide the terminal', keys: [modKeyLabel, 'J'] },

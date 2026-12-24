@@ -2,8 +2,8 @@
 // the project's DAQ results, the per-residue scores of the ones looked at, the
 // result shown on the model in Mol* (and its map), and the residue last picked.
 import { create } from 'zustand'
-import { api } from '../../lib/api'
-import { toDate } from '../../lib/format'
+import { api } from '../../lib/api.js'
+import { toDate } from '../../lib/format.js'
 
 /** The modeling agent judges fit by the mean AA score over 19 residues. */
 export const DAQ_WINDOW = 19
@@ -111,9 +111,10 @@ export function buildProfile(data) {
 /** The result the panel shows: the one picked, else the newest. */
 export function currentResult(results, selected) {
   if (!results?.length) return null
-  return results.find((result) => result.path === selected) || results[0]
+  return selected ? results.find((result) => result.path === selected) || null : results[0]
 }
 
+let listing = 0
 const initialProject = {
   results: null,
   loading: false,
@@ -132,24 +133,30 @@ export const useDaq = create((set, get) => ({
   metric: 'aa_mean',
   dockHidden: false,
 
+  reset() {
+    listing++
+    set({ ...initialProject, projectId: null, dockHidden: false })
+  },
+
   /** Loads (or refreshes) the project's DAQ results, newest first. */
   async loadResults(projectId) {
     if (!projectId) return
-    if (get().projectId !== projectId) set({ projectId, ...initialProject })
+    if (get().projectId !== projectId) set({ projectId, ...initialProject, selected: get().projectId ? null : get().selected })
+    const request = ++listing
     set({ loading: true })
     try {
       const { results = [] } = await api.daqResults(projectId)
-      if (get().projectId !== projectId) return
+      if (request !== listing) return
       set({ results: sortedResults(results), error: null })
     } catch (err) {
-      if (get().projectId === projectId) set({ error: err.message || 'Could not list DAQ results.' })
+      if (request === listing) set({ error: err.message || 'Could not list DAQ results.' })
     } finally {
-      if (get().projectId === projectId) set({ loading: false })
+      if (request === listing) set({ loading: false })
     }
   },
 
   select(path) {
-    set({ selected: path })
+    if (path !== get().selected) set({ selected: path, cursor: null })
   },
 
   setMetric(metric) {
