@@ -6,7 +6,7 @@ import { api } from '../../lib/api'
 import { useApp } from '../../store/app'
 import { Button, Switch } from '../../components/ui'
 import { BrandMark } from '../../layout/Brand'
-import { SetupPage } from './SetupPage'
+import { SetupPage, order } from './SetupPage'
 import { ResultLine, ServiceFields, ServiceTitle, initialValues, saveAndTest, servicesNeedingSignIn, validate } from './services'
 
 const SERVICE_ICONS = { openai: KeyRound, anthropic: KeyRound, gemini: KeyRound, cryosparc: Microscope, cryozeta: Server }
@@ -76,33 +76,47 @@ export function SignIn({ onDone, onSkip }) {
 
   if (!services.length) {
     return (
-      <SetupPage width="max-w-[460px]" centered>
-        <BrandMark size={32} />
-        <p className="mt-6 text-base font-medium">You are signed in to everything CryoPilot needs.</p>
-        <div className="mt-6">
-          <Button variant="primary" onClick={onDone}>
-            Continue
-          </Button>
+      <SetupPage width="max-w-[420px]" centered>
+        <div className="flex flex-col items-center text-center">
+          <span className="enter setup-glow" style={order(0)}>
+            <BrandMark size={40} />
+          </span>
+          <p className="enter mt-7 text-base font-medium" style={order(1)}>
+            You’re signed in to everything CryoPilot needs.
+          </p>
+          <div className="enter mt-6" style={order(2)}>
+            <Button variant="primary" onClick={onDone}>
+              Continue
+            </Button>
+          </div>
         </div>
       </SetupPage>
     )
   }
 
   return (
-    <SetupPage width="max-w-[460px]" centered>
-      <BrandMark size={32} />
-      <h1 className="mt-6 text-xl font-semibold tracking-[-0.01em]">Sign in again</h1>
-      <p className="mt-1.5 text-sm text-muted">
-        Passwords are not remembered on this computer, so CryoPilot needs {services.length === 1 ? 'this one' : 'these'} again after a restart.
-      </p>
+    <SetupPage width="max-w-[440px]" centered>
+      <div className="flex flex-col items-center text-center">
+        <span className="enter setup-glow" style={order(0)}>
+          <BrandMark size={40} />
+        </span>
+        <h1 className="enter mt-7 text-xl font-semibold tracking-[-0.02em]" style={order(1)}>
+          Welcome back
+        </h1>
+        <p className="enter mt-1.5 text-sm text-muted text-balance" style={order(2)}>
+          Passwords aren’t remembered on this computer, so sign in again after a restart.
+        </p>
+      </div>
 
-      <form onSubmit={submit} className="mt-7 flex flex-col gap-4" noValidate>
-        {services.map((service) => {
+      <form onSubmit={submit} className="mt-8 flex flex-col gap-3" noValidate>
+        {services.map((service, index) => {
           const Icon = SERVICE_ICONS[service]
           return (
-            <section key={service} className="rounded-xl border border-line px-4 py-4">
+            <section key={service} className="enter rounded-xl border border-line bg-elevated px-4 py-4" style={order(3 + index)}>
               <div className="mb-3.5 flex items-center gap-2.5">
-                <Icon size={16} strokeWidth={1.75} className="shrink-0 text-muted" />
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-subtle text-muted">
+                  <Icon size={15} strokeWidth={1.75} />
+                </span>
                 <h2 className="min-w-0 text-sm font-medium text-fg">
                   <ServiceTitle service={service} />
                 </h2>
@@ -121,17 +135,23 @@ export function SignIn({ onDone, onSkip }) {
                   compactUrl
                 />
               )}
-              {results[service] ? <ResultLine result={results[service]} className={signedIn[service] ? '' : 'mt-3.5'} /> : null}
+              {results[service] ? (
+                <ResultLine result={results[service]} className={signedIn[service] ? 'animate-fade-in' : 'mt-3.5 animate-fade-in'} />
+              ) : null}
             </section>
           )
         })}
 
-        <label htmlFor="sign-in-remember" className="flex cursor-pointer items-center gap-4 px-1 py-1">
+        <label
+          htmlFor="sign-in-remember"
+          className="enter mt-1 flex cursor-pointer items-center gap-4 px-1 py-1"
+          style={order(3 + services.length)}
+        >
           <span className="min-w-0 flex-1 text-sm text-fg">Remember passwords on this computer</span>
           <Switch id="sign-in-remember" checked={remember} disabled={savingRemember} onCheckedChange={changeRemember} />
         </label>
 
-        <div className="mt-2 flex items-center justify-end gap-2">
+        <div className="enter mt-3 flex items-center justify-end gap-2" style={order(4 + services.length)}>
           <Button variant="ghost" onClick={skip} disabled={busy}>
             Skip for now
           </Button>

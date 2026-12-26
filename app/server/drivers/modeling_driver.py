@@ -152,7 +152,7 @@ def connect(provider: str, effort: str | None):
     if key_name and not os.environ.get(key_name, "").strip():
         label = PROVIDER_NAMES.get(provider, provider)
         raise StartError(f"{key_name} is not set. Add your {label} API key in Settings, then send the message again.")
-    return llm_client.connect(provider, reasoning_effort=effort)
+    return llm_client.connect(provider, reasoning_effort=effort, trace=log)
 
 
 def open_new(args, store: SessionStore, gate: RunGate):

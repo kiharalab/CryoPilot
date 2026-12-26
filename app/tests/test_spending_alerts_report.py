@@ -164,9 +164,16 @@ def test_unknown_models_have_no_estimate_and_ollama_is_free():
 def test_every_model_the_app_suggests_has_a_price():
     from app.server.model_catalogue import DEFAULT_MY_MODELS
 
+    assert {"gpt-6.3-astra", "claude-opus-5-6", "claude-sonnet-5-6"} <= set(DEFAULT_MY_MODELS)
     assert "gpt-6.2-astra" in DEFAULT_MY_MODELS and "claude-opus-5-5" in DEFAULT_MY_MODELS and "gemini-4-neon" in DEFAULT_MY_MODELS
     for model in DEFAULT_MY_MODELS:
         assert pricing.price_for(model), model
+
+
+def test_every_claude_fallback_model_has_a_price():
+    for model, fallbacks in llm_client.ANTHROPIC_FALLBACKS.items():
+        for name in (model, *fallbacks):
+            assert pricing.price_for(name), name
 
 
 # ------------------------------------------------------------ usage and limit

@@ -117,6 +117,15 @@ class AppStore:
                     state_json TEXT NOT NULL DEFAULT '{}',
                     updated_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS paired_devices (
+                    device_id TEXT PRIMARY KEY,
+                    public_key TEXT NOT NULL,
+                    name TEXT NOT NULL DEFAULT '',
+                    scope TEXT NOT NULL DEFAULT 'mobile',
+                    created_at TEXT NOT NULL,
+                    last_seen_at TEXT,
+                    revoked_at TEXT
+                );
                 """
             )
 
@@ -516,3 +525,48 @@ class AppStore:
                 "INSERT INTO settings (key, value_json) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
                 (key, json.dumps(value)),
             )
+
+    # --------------------------------------------------------- paired devices
+    # Phones paired over the relay (relay.py). A device ID is the hash of the
+    # phone's public key; revoking keeps the row so the list can say when.
+    def upsert_paired_device(self, device_id: str, public_key: str, name: str, scope: str = "mobile") -> dict[str, Any]:
+        """Pair a phone, or pair it again: a new key or name replaces the old and revocation is lifted."""
+
+        now = utcnow()
+        with self._lock:
+            self._connection.execute(
+                """
+                INSERT INTO paired_devices (device_id, public_key, name, scope, created_at, last_seen_at, revoked_at)
+                VALUES (?, ?, ?, ?, ?, ?, NULL)
+                ON CONFLICT(device_id) DO UPDATE SET public_key = excluded.public_key, name = excluded.name,
+                    scope = excluded.scope, created_at = excluded.created_at, last_seen_at = excluded.last_seen_at, revoked_at = NULL
+                """,
+                (device_id, public_key, name, scope, now, now),
+            )
+        return self.get_paired_device(device_id)
+
+    def get_paired_device(self, device_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._connection.execute("SELECT * FROM paired_devices WHERE device_id = ?", (device_id,)).fetchone()
+        return None if row is None else dict(row)
+
+    def list_paired_devices(self, include_revoked: bool = False) -> list[dict[str, Any]]:
+        query = "SELECT * FROM paired_devices"
+        if not include_revoked:
+            query += " WHERE revoked_at IS NULL"
+        with self._lock:
+            rows = self._connection.execute(query + " ORDER BY created_at DESC").fetchall()
+        return [dict(row) for row in rows]
+
+    def touch_paired_device(self, device_id: str) -> None:
+        with self._lock:
+            self._connection.execute("UPDATE paired_devices SET last_seen_at = ? WHERE device_id = ?", (utcnow(), device_id))
+
+    def revoke_paired_device(self, device_id: str) -> bool:
+        """False when no such phone is paired, or it was revoked already."""
+
+        with self._lock:
+            cursor = self._connection.execute(
+                "UPDATE paired_devices SET revoked_at = ? WHERE device_id = ? AND revoked_at IS NULL", (utcnow(), device_id)
+            )
+        return cursor.rowcount > 0

@@ -13,7 +13,7 @@
 ## Installation guide
 
 ```bash
-git clone --branch v0.6.8 https://github.com/kiharalab/CryoPilot.git
+git clone --branch v0.7.0 https://github.com/kiharalab/CryoPilot.git
 cd CryoPilot
 ./setup.sh
 ```

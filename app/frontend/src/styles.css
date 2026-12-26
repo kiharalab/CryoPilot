@@ -197,6 +197,10 @@
 
   --animate-pulse-dot: pulse-dot 1.6s ease-in-out infinite;
   --animate-shimmer: shimmer 2.2s linear infinite;
+  --animate-fade-in: fade-in 360ms var(--ease-out-soft) both;
+  --animate-tile-in: tile-in 520ms var(--ease-out-soft) both;
+  --animate-qr-reveal: qr-reveal 720ms var(--ease-out-soft) 120ms both;
+  --animate-pop-in: pop-in 560ms cubic-bezier(0.34, 1.56, 0.64, 1) 180ms both;
 }
 
 @keyframes pulse-dot {
@@ -281,6 +285,7 @@
     *::after {
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
+      animation-delay: 0ms !important;
       transition-duration: 0.01ms !important;
     }
   }
@@ -500,4 +505,105 @@
 }
 .fade-start.fade-end {
   mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent);
+}
+
+/*
+ * Motion for the screens before the workspace (sign in, license, setup) and
+ * for pairing a phone. Parts of a page marked .enter rise into place in the
+ * order of their --i while an ancestor carries [data-entering]; a setup step
+ * slides in from the side it came from ([data-direction]). The attribute is
+ * removed once the entrance is over, so a form that remounts later (another
+ * model provider, say) appears in place instead of replaying it.
+ */
+:root {
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+[data-entering] .enter {
+  animation: enter-rise 600ms var(--ease-out-soft) both;
+  animation-delay: calc((var(--i, 0) + var(--enter-offset, 0)) * 55ms);
+}
+[data-direction="forward"] {
+  --enter-x: 20px;
+  --enter-y: 0px;
+}
+[data-direction="back"] {
+  --enter-x: -20px;
+  --enter-y: 0px;
+}
+
+@keyframes enter-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(var(--enter-x, 0px), var(--enter-y, 10px), 0);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* The QR tile settles in, then its code is uncovered from the top like a scan. */
+@keyframes tile-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes qr-reveal {
+  from {
+    opacity: 0;
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0);
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes draw-stroke {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* A soft gold glow behind the mark on the centered screens. */
+.setup-glow {
+  position: relative;
+  isolation: isolate;
+}
+.setup-glow::before {
+  content: "";
+  position: absolute;
+  inset: -28px;
+  z-index: -1;
+  border-radius: 999px;
+  background: radial-gradient(closest-side, var(--accent-soft), transparent);
+  opacity: 0.9;
 }

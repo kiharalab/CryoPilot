@@ -106,6 +106,13 @@ export const api = {
   //   {ok, version, programs:{name: path|null}, missing:[name], blush, mpi, gpus:[{index,name,memory_total_mb,memory_free_mb}], error}
   checkRelion: (setup) => request('/api/settings/relion/check', { method: 'POST', body: setup == null ? {} : { setup } }),
   refreshModelingTools: () => request('/api/settings/modeling-tools/refresh', { method: 'POST' }),
+  // iPhone access through the relay (app/server/relay.py). Status: {enabled, relay_url, state:'disabled'|'connecting'|'connected'|'retrying',
+  //   error, machine_id, connected_clients, access_token_set, devices:[{device_id, name, scope, created_at, last_seen_at, revoked_at, connected}]}
+  remoteStatus: (signal) => request('/api/remote/status', { signal }),
+  saveRemote: (body) => request('/api/remote/config', { method: 'PUT', body }), // {enabled?, relay_url?} -> status
+  // A single-use code for 5 minutes: {code, expires_at (Unix s), expires_in (s), uri, machine_id, relay_url, server_name}
+  pairRemote: () => request('/api/remote/pair', { method: 'POST' }),
+  revokeRemoteDevice: (deviceId) => request(`/api/remote/devices/${enc(deviceId)}`, { method: 'DELETE' }),
   guides: () => request('/api/guides'), // {guides:[{id,label,title,description,sections,available}], selected, default}
   guide: (id) => request(`/api/guides/${enc(id)}`), // {id,label,path,markdown}
 

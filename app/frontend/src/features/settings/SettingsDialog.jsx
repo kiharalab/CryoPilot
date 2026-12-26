@@ -1,7 +1,7 @@
 // The settings dialog: a section list on the left and the section on the
 // right. Every control saves as soon as it changes. Open it with
 // openSettings(section) from anywhere; ⌘, opens General.
-import { Atom, Bell, Boxes, CircleDollarSign, Cpu, ExternalLink, FlaskConical, Info, KeyRound, Monitor, Moon, SlidersHorizontal, Sun, Waypoints } from 'lucide-react'
+import { Atom, Bell, Boxes, CircleDollarSign, Cpu, ExternalLink, FlaskConical, Info, KeyRound, Monitor, Moon, SlidersHorizontal, Smartphone, Sun, Waypoints } from 'lucide-react'
 import { cx } from '../../lib/cx'
 import { modKeyLabel } from '../../lib/platform'
 import { useApp } from '../../store/app'
@@ -15,6 +15,7 @@ import { ModelingSection, ReconstructionSection } from './AgentSections'
 import { ExperimentalSection } from './ExperimentalSection'
 import { LocalModelsSection } from './LocalModelsSection'
 import { MyModelsSection } from './MyModelsSection'
+import { RemotePhoneSection } from './RemotePhoneSection'
 import { SettingsGroup, SettingsRow } from './controls'
 
 const SECTIONS = [
@@ -26,6 +27,7 @@ const SECTIONS = [
   { id: 'modeling', label: 'Modeling', icon: Atom, component: ModelingSection },
   { id: 'alerts', label: 'Alerts', icon: Bell, component: AlertsSection },
   { id: 'spending', label: 'Spending', icon: CircleDollarSign, component: SpendingSection },
+  { id: 'iphone', label: 'iPhone', icon: Smartphone, component: RemotePhoneSection },
   { id: 'experimental', label: 'Experimental', icon: FlaskConical, component: ExperimentalSection },
   { id: 'about', label: 'About', icon: Info, component: AboutSection },
 ]
@@ -71,7 +73,7 @@ export function SettingsDialog() {
           <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
             <div className="mx-auto max-w-[620px] px-6 pb-8 pt-5">
               <h2 className="mb-5 text-base font-semibold text-fg">{section.label}</h2>
-              {hasSetup ? <Section key={section.id} /> : null}
+              {open && hasSetup ? <Section key={section.id} /> : null}
             </div>
           </div>
         </div>

@@ -17,7 +17,8 @@ requests>=2.32
 fastapi>=0.104
 uvicorn>=0.24
 python-multipart>=0.0.6
-websockets>=12
+websockets>=13
+cryptography>=44
 # The release build reads the VESPER wheel from packaging/wheels/.
 # The NVIDIA libraries are for its CUDA backend; build_binary.sh copies the ones it loads.
 nvidia-cuda-runtime==13.4.92

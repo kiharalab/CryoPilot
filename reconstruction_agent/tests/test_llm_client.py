@@ -14,6 +14,7 @@ import httpx
 import httpx2
 from PIL import Image
 
+import agent_engine
 import harness
 import llm_client
 from session_store import SessionStore
@@ -204,6 +205,8 @@ class AnthropicRequestTests(unittest.TestCase):
             params["thinking"]["block_binding"], {"prefix_mismatch_behavior": "drop_block"}
         )
         self.assertIn("thinking-binding-controls-2026-08-01", params["betas"])
+        self.assertEqual(params["fallbacks"], [{"model": "claude-sonnet-5"}])
+        self.assertIn(llm_client.ANTHROPIC_FALLBACK_BETA, params["betas"])
         self.assertEqual(
             params["tool_choice"], {"type": "auto", "disable_parallel_tool_use": True}
         )
@@ -296,13 +299,108 @@ class AnthropicRequestTests(unittest.TestCase):
         self.assertEqual(first, again)
 
 
+def switch(model, to, category="bio"):
+    return block(
+        "fallback",
+        from_=SimpleNamespace(model=model),
+        to=SimpleNamespace(model=to),
+        trigger=SimpleNamespace(type="refusal", category=category),
+    )
+
+
+def attempt(kind, model, input_tokens, output_tokens):
+    return SimpleNamespace(
+        type=kind, model=model, input_tokens=input_tokens, output_tokens=output_tokens,
+        cache_read_input_tokens=0, cache_creation_input_tokens=0, cache_creation=None,
+    )
+
+
+class AnthropicFallbackTests(unittest.TestCase):
+    def request(self, model):
+        client = llm_client.AnthropicMessagesClient(FakeAnthropic())
+        return client.messages_request({"model": model, "input": [{"role": "user", "content": "Go."}]})
+
+    def reply(self, category, declined_output):
+        message = claude_message(
+            switch("claude-opus-5-6", "claude-opus-5-5", category), block("text", text="Done.")
+        )
+        message.model = "claude-opus-5-5"
+        message.usage.iterations = [
+            attempt("message", "claude-opus-5-6", 200, declined_output),
+            attempt("fallback_message", "claude-opus-5-5", 10, 5),
+        ]
+        return message
+
+    def test_each_model_names_its_permitted_fallbacks(self):
+        self.assertEqual(
+            self.request("claude-opus-5-6")["fallbacks"],
+            [{"model": "claude-opus-5-5"}, {"model": "claude-opus-5"}, {"model": "claude-opus-4-8"}],
+        )
+        self.assertEqual(
+            self.request("claude-sonnet-5-6")["fallbacks"],
+            [{"model": "claude-sonnet-5-5"}, {"model": "claude-sonnet-5"}],
+        )
+
+    def test_a_model_without_fallbacks_sends_none(self):
+        params = self.request("claude-haiku-5-5")
+        self.assertNotIn("fallbacks", params)
+        self.assertNotIn(llm_client.ANTHROPIC_FALLBACK_BETA, params["betas"])
+        # The shared list of betas is not changed by a request that adds one.
+        self.request("claude-opus-5-6")
+        self.assertNotIn(llm_client.ANTHROPIC_FALLBACK_BETA, llm_client.ANTHROPIC_BETAS)
+
+    def test_a_switch_is_traced_and_both_attempts_are_counted(self):
+        notes, records = [], []
+        client = llm_client.AnthropicMessagesClient(FakeAnthropic(self.reply("bio", 0)), trace=notes.append)
+        request = {"model": "claude-opus-5-6", "input": [{"role": "user", "content": "Go."}]}
+
+        response = agent_engine.send_request(client, request, lambda items: items, None, records.append)
+
+        self.assertEqual(response.output_text, "Done.")
+        self.assertIn(
+            "[anthropic] claude-opus-5-6 declined this request (category: bio); claude-opus-5-5 took over.", notes
+        )
+        self.assertEqual(
+            [(record["model"], record["input_tokens"], record["output_tokens"]) for record in records],
+            [("claude-opus-5-6", 200, 0), ("claude-opus-5-5", 10, 5)],
+        )
+
+    def test_a_declined_attempt_counts_only_when_it_is_billed(self):
+        client = llm_client.AnthropicMessagesClient(FakeAnthropic())
+        self.assertEqual(client.response(self.reply("cyber", 0)).declined_usage, [])
+        self.assertEqual(len(client.response(self.reply("cyber", 7)).declined_usage), 1)
+
+    def test_a_fallback_model_that_also_declines_is_counted(self):
+        message = claude_message(
+            switch("claude-opus-5-6", "claude-opus-5-5"),
+            switch("claude-opus-5-5", "claude-opus-5"),
+            block("text", text="Done."),
+        )
+        message.model = "claude-opus-5"
+        message.usage.iterations = [
+            attempt("message", "claude-opus-5-6", 200, 0),
+            attempt("fallback_message", "claude-opus-5-5", 210, 3),
+            attempt("fallback_message", "claude-opus-5", 10, 5),
+        ]
+        response = llm_client.AnthropicMessagesClient(FakeAnthropic()).response(message)
+        self.assertEqual(
+            [(record["model"], record["input_tokens"]) for record in response.declined_usage],
+            [("claude-opus-5-6", 200), ("claude-opus-5-5", 210)],
+        )
+
+    def test_output_that_misses_its_schema_is_an_error(self):
+        message = claude_message(block("text", text="{"), stop_reason="schema_enforcement_failed")
+        with self.assertRaisesRegex(RuntimeError, "schema"):
+            llm_client.AnthropicMessagesClient(FakeAnthropic()).response(message)
+
+
 class AnthropicResponseTests(unittest.TestCase):
     def test_a_fallback_leaves_out_the_declined_attempts_thinking_and_calls(self):
         message = claude_message(
             block("thinking", thinking="Declined attempt.", signature="sig-a"),
             block("text", text="Partial text."),
             block("tool_use", id="toolu_1", name="run_code", input={}),
-            block("fallback"),
+            switch("claude-sonnet-5-5", "claude-sonnet-5"),
             block("thinking", thinking="Fallback model.", signature="sig-b"),
             block("tool_use", id="toolu_2", name="run_code", input={}),
             stop_reason="tool_use",

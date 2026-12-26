@@ -10,6 +10,7 @@ import json
 import queue
 import threading
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +19,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
 from . import attachments, auth, files as file_roots, guides, modeling_toolchain
-from . import routes_cryosparc, routes_daq, routes_files, routes_ollama, routes_report, routes_setup, routes_terminal, routes_workbench
+from . import routes_cryosparc, routes_daq, routes_files, routes_ollama, routes_relay, routes_report, routes_setup, routes_terminal, routes_workbench
 from .config import FRONTEND_DIST
 from .manifests import ManifestError, build_agent_config, build_manifest, compose_modeling_request, ollama_client, provider_for_model
 from .state import (
@@ -49,7 +50,21 @@ from .state import (
 from .store import AppStoreError, NotFound
 from .trace import TraceError
 
-app = FastAPI(title="CryoPilot", docs_url=None, redoc_url=None)
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    routes_relay.startup()
+    try:
+        yield
+    finally:
+        routes_relay.shutdown()
+        processes.stop_all()
+        routes_ollama.shutdown()
+        routes_terminal.shutdown()
+        store.close()
+
+
+app = FastAPI(title="CryoPilot", docs_url=None, redoc_url=None, lifespan=_lifespan)
 app.add_middleware(auth.AccessTokenMiddleware)
 app.include_router(auth.router)
 app.include_router(routes_setup.router)
@@ -60,18 +75,13 @@ app.include_router(routes_daq.router)
 app.include_router(routes_workbench.router)
 app.include_router(routes_terminal.router)
 app.include_router(routes_report.router)
+app.include_router(routes_relay.router)
+# Phones reach the app through the relay; their requests run against this app.
+routes_relay.manager.attach(app)
 
 modeling_toolchain.status()  # start the first check in the background
 
 ALLOW_RECONSTRUCTION = RECONSTRUCTION_SUPPORTED
-
-
-@app.on_event("shutdown")
-def _shutdown() -> None:
-    processes.stop_all()
-    routes_ollama.shutdown()
-    routes_terminal.shutdown()
-    store.close()
 
 
 # ---------------------------------------------------------------- projects
@@ -683,16 +693,31 @@ def get_console(session_id: str, after: int = 0) -> dict[str, Any]:
     return {"lines": lines, "cursor": lines[-1]["id"] if lines else after}
 
 
-@app.get("/api/sessions/{session_id}/events")
-def session_events(session_id: str, request: Request, after: int = 0) -> StreamingResponse:
-    session = require_session(session_id)
-    subscription = bus.subscribe(session_id)
+class _SessionEvents(StreamingResponse):
+    """Own the bus subscription for exactly the lifetime of the HTTP response."""
 
-    def encode(event: dict[str, Any]) -> str:
-        return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+    def __init__(self, session: dict[str, Any], after: int):
+        self.session_id = session["id"]
+        super().__init__(
+            self._events(session, after),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
-    def generate():
-        cursor = after
+    async def stream_response(self, send) -> None:
+        # A disconnect can happen before the generator starts or while it is
+        # suspended at a yield. Neither reliably runs the generator's finally.
+        self.subscription = bus.subscribe(self.session_id)
+        try:
+            await super().stream_response(send)
+        finally:
+            bus.unsubscribe(self.session_id, self.subscription)
+
+    def _events(self, session: dict[str, Any], cursor: int):
+        def encode(event: dict[str, Any]) -> str:
+            return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+
+        session_id = self.session_id
         last_poll = 0.0
         try:
             runtime = processes.status(session_id)
@@ -712,7 +737,7 @@ def session_events(session_id: str, request: Request, after: int = 0) -> Streami
                             cursor = items[-1]["id"]
                             yield encode({"type": "trace", "items": items, "cursor": cursor})
                 try:
-                    event = subscription.get(timeout=1.0)
+                    event = self.subscription.get(timeout=1.0)
                 except queue.Empty:
                     yield ": keep-alive\n\n"
                     continue
@@ -721,14 +746,11 @@ def session_events(session_id: str, request: Request, after: int = 0) -> Streami
                     break
         except NotFound:
             yield encode({"type": "deleted"})
-        finally:
-            bus.unsubscribe(session_id, subscription)
 
-    return StreamingResponse(
-        generate(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
+
+@app.get("/api/sessions/{session_id}/events")
+def session_events(session_id: str, after: int = 0) -> StreamingResponse:
+    return _SessionEvents(require_session(session_id), after)
 
 
 # ----------------------------------------------------------- harness list

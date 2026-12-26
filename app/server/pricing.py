@@ -64,6 +64,7 @@ def _gemini(input: float, cached: float, output: float) -> Price:
 
 
 PRICES: dict[str, Price] = {
+    "gpt-6.3-astra": _openai(8.00, 0.40, 40.00, 10.00, 20.00),  # checked 2026-12-25
     "gpt-6.2-astra": _openai(8.00, 0.40, 40.00, 10.00, 20.00),
     "gpt-6.2-sol": _openai(2.00, 0.10, 10.00, 2.50, 5.00),
     "gpt-6-astra": _openai(10.00, 1.00, 50.00, 12.50, 25.00),
@@ -89,11 +90,13 @@ PRICES: dict[str, Price] = {
     "gpt-5-pro": _openai(15.00, 15.00, 120.00, long_context=False),
     "claude-fable-5-1": _claude(10.00, 0.25, 50.00),
     "claude-fable-5": _claude(10.00, 1.00, 50.00),
+    "claude-opus-5-6": _claude(4.00, 0.20, 20.00),  # checked 2026-12-25
     "claude-opus-5-5": _claude(4.00, 0.20, 20.00),
     "claude-opus-5": _claude(5.00, 0.50, 25.00),
     "claude-opus-4-8": _claude(5.00, 0.50, 25.00),
     "claude-opus-4-7": _claude(5.00, 0.50, 25.00),
     "claude-opus-4-6": _claude(5.00, 0.50, 25.00),
+    "claude-sonnet-5-6": _claude(2.00, 0.10, 10.00),  # checked 2026-12-25
     "claude-sonnet-5-5": _claude(2.00, 0.10, 10.00),
     "claude-sonnet-5": _claude(2.00, 0.20, 10.00),
     "claude-sonnet-4-6": _claude(3.00, 0.30, 15.00),

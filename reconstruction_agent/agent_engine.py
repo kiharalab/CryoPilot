@@ -124,6 +124,8 @@ def send_request(client, request, redact, before, usage, check_stop=None):
             check_stop()
     response = client.create(**request)
     if usage is not None:
+        for declined in getattr(response, "declined_usage", None) or []:
+            usage(declined)
         record = usage_record(getattr(response, "usage", None), getattr(response, "model", None) or request.get("model"))
         if record is not None:
             usage(record)

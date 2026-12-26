@@ -90,12 +90,15 @@ def importable(module: str) -> bool:
 
 def check_python_dependencies() -> None:
     missing = []
-    for module, package in (("fastapi", "fastapi"), ("uvicorn", "uvicorn"), ("multipart", "python-multipart")):
+    for module, package in (
+        ("fastapi", "fastapi"),
+        ("uvicorn", "uvicorn"),
+        ("multipart", "python-multipart"),
+        ("cryptography", "cryptography"),
+        ("websockets.asyncio.client", "websockets>=13"),
+    ):
         if not importable(module):
             missing.append(package)
-    # Without a WebSocket library uvicorn refuses every upgrade, and the terminal never connects.
-    if not importable("websockets") and not importable("wsproto"):
-        missing.append("websockets")
     if missing:
         print(
             "Missing Python packages: " + ", ".join(missing) + "\n"

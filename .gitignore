@@ -14,6 +14,9 @@
 /*.pdf
 /session_*_report*.md
 
+# Local instructions for this checkout
+/AGENTS.md
+
 # Python
 __pycache__/
 *.py[cod]

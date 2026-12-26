@@ -20,6 +20,7 @@ SETTING = "my_models"
 # in the paper, then the newest OpenAI models, then Claude and Gemini models.
 DEFAULT_MY_MODELS = (
     "gpt-5.5",
+    "gpt-6.3-astra",
     "gpt-6.2-astra",
     "gpt-6.2-sol",
     "gpt-6.1-sol",
@@ -27,6 +28,8 @@ DEFAULT_MY_MODELS = (
     "gpt-6.1-terra",
     "gpt-5.6-sol",
     "gpt-5.6-luna",
+    "claude-opus-5-6",
+    "claude-sonnet-5-6",
     "claude-opus-5-5",
     "claude-sonnet-5-5",
     "gemini-4-carbon",

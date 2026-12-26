@@ -150,6 +150,12 @@ class TerminalTrace:
             self.stream.write(f"{indent}{line}\n")
         self.stream.flush()
 
+    def client_note(self, message: str) -> None:
+        """A note from the model client. Token counts are left out: the summary at the end has them."""
+
+        if not message.startswith("[usage]"):
+            self.write(message)
+
     def __call__(self, event: str, **payload) -> None:
         parent = payload.get("parent")
         level = self.levels.get(parent, -1) + 1 if parent else 0
@@ -264,7 +270,7 @@ def open_harness(args, store: SessionStore, trace: TerminalTrace):
     key_name = llm_client.API_KEY_NAMES.get(provider)
     if key_name and not os.environ.get(key_name, "").strip():
         raise RuntimeError(f"{key_name} is not set.")
-    client = llm_client.connect(provider, reasoning_effort=effort)
+    client = llm_client.connect(provider, reasoning_effort=effort, trace=trace.client_note)
     secrets = modeling_harness.scrub_environment()
     session_id = args.resume or modeling_harness.new_session(
         store, model=model, provider=provider, reasoning_effort=effort, root=root, workspace=workspace, client=client

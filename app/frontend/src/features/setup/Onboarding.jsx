@@ -3,7 +3,7 @@
 // goes, so leaving halfway keeps what was entered; finishing marks setup
 // complete.
 import { useState } from 'react'
-import { Check, CircleCheck, Info } from 'lucide-react'
+import { CircleCheck, Info } from 'lucide-react'
 import { api } from '../../lib/api'
 import { cx } from '../../lib/cx'
 import { useApp } from '../../store/app'
@@ -13,7 +13,7 @@ import { GuidePicker } from '../settings/GuidePicker'
 import { ToolchainStatus } from '../settings/ToolchainStatus'
 import { LocalModelsSection } from '../settings/LocalModelsSection'
 import { LicenseStep } from './License'
-import { SetupPage, StepFooter, StepLayout } from './SetupPage'
+import { SetupPage, StepFooter, StepLayout, StepTransition, order } from './SetupPage'
 import {
   KEY_VARIABLES,
   KEY_SERVICES,
@@ -49,15 +49,21 @@ export function Onboarding({ onDone }) {
   const [reached, setReached] = useState(licenseAccepted ? 1 : 0)
   const [outcomes, setOutcomes] = useState(licenseAccepted ? { license: 'done' } : {}) // step id -> 'done' | 'skipped'
   const [results, setResults] = useState({}) // service -> {tone, text}
+  // Which way the last move went, so the next step slides in from that side. None on the first step shown.
+  const [direction, setDirection] = useState(null)
 
   const step = STEPS[index]
+  const go = (next) => {
+    setDirection(next < index ? 'back' : 'forward')
+    setIndex(next)
+  }
   const finishStep = (outcome) => {
     setOutcomes((current) => ({ ...current, [step.id]: outcome }))
     const next = Math.min(index + 1, STEPS.length - 1)
-    setIndex(next)
+    go(next)
     setReached((current) => Math.max(current, next))
   }
-  const back = index > 0 ? () => setIndex(index - 1) : undefined
+  const back = index > 0 ? () => go(index - 1) : undefined
   // Each step is its own element below, so moving between steps remounts the form.
   const credentialProps = (service) => ({
     service,
@@ -71,104 +77,117 @@ export function Onboarding({ onDone }) {
   return (
     // Wide enough for six step labels and the license text.
     <SetupPage width="max-w-[600px]">
-      <div className="flex items-center gap-2.5">
-        <BrandMark size={28} />
+      <div className="enter flex items-center gap-2.5" style={order(0)}>
+        <BrandMark size={26} />
         <span className="text-base font-semibold tracking-[-0.01em]">Set up CryoPilot</span>
       </div>
 
-      <Stepper current={index} reached={reached} outcomes={outcomes} onSelect={setIndex} />
+      <Stepper current={index} reached={reached} outcomes={outcomes} onSelect={go} />
 
-      {step.id === 'license' ? <LicenseStep onDone={() => finishStep('done')} /> : null}
+      {/* Keyed by step: each step mounts fresh and plays its entrance once. */}
+      <StepTransition key={step.id} direction={direction} offset={direction ? 0 : 2}>
+        {step.id === 'license' ? <LicenseStep onDone={() => finishStep('done')} /> : null}
 
-      {step.id === 'api_key' ? <ApiKeyStep credentialProps={credentialProps} /> : null}
+        {step.id === 'api_key' ? <ApiKeyStep credentialProps={credentialProps} /> : null}
 
-      {step.id === 'cryosparc' ? (
-        <CredentialStep
-          {...credentialProps('cryosparc')}
-          title="Sign in to CryoSPARC"
-          description="The reconstruction agent creates and runs jobs in your CryoSPARC instance with this account, and the Maps panel reads job results from it."
-          canSkip={!reconstructionSupported}
-          notice={
-            !reconstructionSupported
-              ? `The reconstruction agent runs on the Linux computer where CryoSPARC is installed, not on this ${
-                  systemName(system) ? `${systemName(system)} ` : ''
-                }computer. Skip this step, or sign in if this computer can reach CryoSPARC, for example through an SSH tunnel.`
-              : null
-          }
-        />
-      ) : null}
+        {step.id === 'cryosparc' ? (
+          <CredentialStep
+            {...credentialProps('cryosparc')}
+            title="Sign in to CryoSPARC"
+            description="The reconstruction agent runs its jobs in CryoSPARC with this account."
+            details="The Maps panel also reads job results from it."
+            canSkip={!reconstructionSupported}
+            notice={
+              !reconstructionSupported
+                ? `Reconstruction runs on the Linux computer with CryoSPARC, not on this ${
+                    systemName(system) ? `${systemName(system)} ` : ''
+                  }computer. Skip this, unless this computer can reach CryoSPARC, for example through an SSH tunnel.`
+                : null
+            }
+          />
+        ) : null}
 
-      {step.id === 'cryozeta' ? (
-        <CredentialStep
-          {...credentialProps('cryozeta')}
-          title="Sign in to CryoZeta"
-          description="The modeling agent submits jobs to CryoZeta, the Kihara Lab EM server, when it builds a model from a sequence."
-          details="Skip this if you start from existing models, or if you will run CryoZeta on this computer (set that up later in Settings > Modeling)."
-          canSkip
-          footnote={
-            <>
-              Need an account? Visit{' '}
-              <a href="https://em.kiharalab.org" target="_blank" rel="noreferrer noopener" className="text-accent-text hover:underline">
-                em.kiharalab.org
-              </a>
-              .
-            </>
-          }
-        />
-      ) : null}
+        {step.id === 'cryozeta' ? (
+          <CredentialStep
+            {...credentialProps('cryozeta')}
+            title="Sign in to CryoZeta"
+            description="The modeling agent uses CryoZeta, the Kihara Lab EM server, to build models from a sequence."
+            details="Skip this if you start from existing models, or if you will run CryoZeta on this computer (set that up later in Settings > Modeling)."
+            canSkip
+            footnote={
+              <>
+                No account? Sign up at{' '}
+                <a href="https://em.kiharalab.org" target="_blank" rel="noreferrer noopener" className="text-accent-text hover:underline">
+                  em.kiharalab.org
+                </a>
+                .
+              </>
+            }
+          />
+        ) : null}
 
-      {step.id === 'guide' ? <GuideStep onBack={back} onDone={() => finishStep('done')} /> : null}
-      {step.id === 'ready' ? <ReadyStep onBack={back} onDone={onDone} /> : null}
+        {step.id === 'guide' ? <GuideStep onBack={back} onDone={() => finishStep('done')} /> : null}
+        {step.id === 'ready' ? <ReadyStep onBack={back} onDone={onDone} /> : null}
+      </StepTransition>
     </SetupPage>
   )
 }
 
 // ------------------------------------------------------------------ stepper
-const CIRCLE_STATES = {
-  current: 'border border-accent bg-accent-soft text-accent-text',
-  done: 'bg-accent text-accent-fg',
-  skipped: 'border border-dashed border-line-strong text-faint',
-  upcoming: 'border border-line text-faint',
+/** Fill of each step's bar; it sweeps in from the left when a step is reached. The current step is the brightest. */
+const BAR_FILLS = {
+  current: 'bg-accent',
+  done: 'bg-accent/45',
+  skipped: 'bg-line-strong',
+  upcoming: 'bg-accent',
 }
 
 function Stepper({ current, reached, outcomes, onSelect }) {
   return (
-    <ol aria-label="Setup steps" className="mt-8 flex items-center gap-1.5">
-      {STEPS.map((step, index) => {
-        const state = index === current ? 'current' : outcomes[step.id] === 'done' ? 'done' : outcomes[step.id] === 'skipped' ? 'skipped' : 'upcoming'
-        const reachable = index <= reached && index !== current
-        const last = index === STEPS.length - 1
-        return (
-          <li key={step.id} className={cx('flex min-w-0 items-center gap-1.5', !last && 'flex-auto')}>
-            <button
-              type="button"
-              disabled={!reachable}
-              onClick={() => onSelect(index)}
-              aria-current={index === current ? 'step' : undefined}
-              aria-label={`${step.label}, step ${index + 1} of ${STEPS.length}${state === 'done' ? ', done' : state === 'skipped' ? ', skipped' : ''}`}
-              className="group flex shrink-0 items-center gap-1.5 rounded-md disabled:cursor-default"
-            >
-              <span
-                aria-hidden
-                className={cx('flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-2xs font-medium transition-colors', CIRCLE_STATES[state])}
+    <div className="enter mt-9" style={order(1)}>
+      <ol aria-label="Setup steps" className="flex gap-1.5">
+        {STEPS.map((step, index) => {
+          const state = index === current ? 'current' : outcomes[step.id] === 'done' ? 'done' : outcomes[step.id] === 'skipped' ? 'skipped' : 'upcoming'
+          const reachable = index <= reached && index !== current
+          return (
+            <li key={step.id} className="min-w-0 flex-1">
+              <button
+                type="button"
+                disabled={!reachable}
+                onClick={() => onSelect(index)}
+                aria-current={index === current ? 'step' : undefined}
+                aria-label={`${step.label}, step ${index + 1} of ${STEPS.length}${state === 'done' ? ', done' : state === 'skipped' ? ', skipped' : ''}`}
+                className="group flex w-full flex-col gap-2 rounded-md py-2.5 text-left disabled:cursor-default sm:py-1"
               >
-                {state === 'done' ? <Check size={11} strokeWidth={2.75} /> : index + 1}
-              </span>
-              <span
-                aria-hidden
-                className={cx(
-                  'text-xs',
-                  index === current ? 'font-medium text-fg' : 'hidden text-muted group-enabled:group-hover:text-fg sm:inline',
-                )}
-              >
-                {step.label}
-              </span>
-            </button>
-            {!last ? <span aria-hidden className={cx('h-px min-w-3 flex-1', index < reached ? 'bg-accent/50' : 'bg-line')} /> : null}
-          </li>
-        )
-      })}
-    </ol>
+                <span aria-hidden className="relative block h-[3px] w-full overflow-hidden rounded-full bg-line">
+                  <span
+                    className={cx(
+                      'absolute inset-0 origin-left rounded-full transition-[transform,background-color] duration-500 ease-[var(--ease-out-soft)]',
+                      BAR_FILLS[state],
+                      state === 'upcoming' ? 'scale-x-0' : 'scale-x-100',
+                    )}
+                  />
+                </span>
+                <span
+                  aria-hidden
+                  className={cx(
+                    'hidden truncate text-2xs transition-colors duration-300 sm:block',
+                    state === 'current' ? 'font-medium text-fg' : state === 'upcoming' ? 'text-faint' : 'text-muted',
+                    reachable && 'group-hover:text-fg',
+                  )}
+                >
+                  {step.label}
+                </span>
+              </button>
+            </li>
+          )
+        })}
+      </ol>
+      {/* Narrow screens hide the step names, so name the current one under the bars. */}
+      <p aria-hidden className="mt-1 text-2xs text-muted sm:hidden">
+        <span className="font-medium text-fg">{STEPS[current].label}</span> · {current + 1} of {STEPS.length}
+      </p>
+    </div>
   )
 }
 
@@ -213,7 +232,7 @@ function ApiKeyStep({ credentialProps }) {
     const { onBack, onDone } = credentialProps(service)
     const ready = ['reconstruction_model', 'modeling_model'].every((key) => modelService(setup?.defaults?.[key]) === 'ollama')
     return (
-      <StepLayout title="Choose a model" description="Choose “Set default” on an installed model to use it for both agents."
+      <StepLayout title="Choose a model" description="Pick an installed model and choose “Set default” to use it for both agents."
         footer={<StepFooter onBack={onBack} onPrimary={onDone} disabled={!ready} />}>
         {chooser}
         <LocalModelsSection onboarding />
@@ -234,7 +253,7 @@ function ApiKeyStep({ credentialProps }) {
       chooser={chooser}
       footnote={
         <>
-          Create a key at{' '}
+          Get a key at{' '}
           <a href={provider.keysUrl} target="_blank" rel="noreferrer noopener" className="text-accent-text hover:underline">
             {provider.keysLabel}
           </a>
@@ -326,7 +345,7 @@ function CredentialStep({ service, title, description, details, chooser, setting
               <p className="text-sm font-medium text-fg">
                 {setup[service].source === 'environment' ? `Found ${KEY_VARIABLES[service]} in the environment` : 'An API key is saved'}
               </p>
-              <p className="text-sm text-muted">Continue checks that it works.</p>
+              <p className="text-sm text-muted">Checked when you continue.</p>
             </div>
             <Button size="sm" variant="ghost" onClick={() => setReplacingKey(true)}>
               Use a different key
@@ -374,7 +393,7 @@ function GuideStep({ onBack, onDone }) {
   return (
     <StepLayout
       title="Choose a processing guide"
-      description="The reconstruction agent follows this guide as it plans and checks each processing stage."
+      description="The reconstruction agent follows it to plan and check each processing stage."
       details="You can switch guides in Settings, or for one session when you start it."
       footer={<StepFooter onBack={onBack} onPrimary={onDone} busy={saving} />}
     >
@@ -417,23 +436,34 @@ function ReadyStep({ onBack, onDone }) {
 
   return (
     <StepLayout
+      mark={<DoneMark />}
       title="Ready to start"
       description="The modeling agent runs these programs on this computer."
       details="Without an optional program, only the steps that need it are unavailable."
       footer={<StepFooter onBack={onBack} onPrimary={finish} busy={finishing} primaryLabel="Open CryoPilot" />}
     >
       <ToolchainStatus />
-      <label htmlFor="onboarding-remember" className="mt-5 flex cursor-pointer items-start gap-4 rounded-xl border border-line px-4 py-3.5">
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-1.5 text-sm font-medium text-fg">
-            Remember passwords on this computer
-            <Details>They are saved in ~/.cryopilot/app/credentials.json. When this is off, you sign in again each time CryoPilot starts.</Details>
-          </span>
-          <span className="mt-0.5 block text-sm text-muted">Keeps them on this computer, readable only by your user account.</span>
+      <label htmlFor="onboarding-remember" className="mt-5 flex cursor-pointer items-center gap-4 rounded-xl border border-line px-4 py-3 transition-colors hover:bg-subtle">
+        <span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm font-medium text-fg">
+          Remember passwords on this computer
+          <Details>
+            Saved in ~/.cryopilot/app/credentials.json, readable only by your user account. When this is off, you sign in again each time CryoPilot starts.
+          </Details>
         </span>
         <Switch id="onboarding-remember" checked={remember} disabled={savingRemember} onCheckedChange={changeRemember} />
       </label>
       {error ? <InlineError className="mt-4">{error}</InlineError> : null}
     </StepLayout>
+  )
+}
+
+/** A check that pops in and draws itself above the last step's title: setup is done, whatever the toolchain below says. */
+function DoneMark() {
+  return (
+    <span className="flex h-11 w-11 animate-pop-in items-center justify-center rounded-full bg-accent-soft text-accent-text">
+      <svg aria-hidden width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M5 12.5l4.5 4.5L19 7.5" strokeDasharray="24" strokeDashoffset="24" className="animate-[draw-stroke_420ms_var(--ease-out-soft)_480ms_forwards]" />
+      </svg>
+    </span>
   )
 }

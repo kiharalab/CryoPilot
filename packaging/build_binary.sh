@@ -77,7 +77,7 @@ RUNTIME_MODULES=(
     urllib.parse urllib.request uuid warnings weakref xml.etree.ElementTree zipfile zlib
 )
 RUNTIME_PACKAGES=(
-    numpy scipy matplotlib mrcfile gemmi PIL cryosparc onnxruntime uvicorn websockets charset_normalizer
+    numpy scipy matplotlib mrcfile gemmi PIL cryosparc onnxruntime uvicorn websockets cryptography charset_normalizer
 )
 
 if [[ "$OS-$ARCH" == "linux-x86_64" ]]; then

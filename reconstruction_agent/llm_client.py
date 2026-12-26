@@ -59,6 +59,24 @@ ANTHROPIC_MAX_RETRIES = 6
 # redaction can change earlier text, so those blocks fail the check. With
 # drop_block the API drops the failing blocks instead of rejecting the request.
 ANTHROPIC_BETAS = ["thinking-binding-controls-2026-08-01"]
+# Claude's safety classifiers can decline a request, and cryo-EM samples include
+# viral proteins and toxins. The API then runs the request on these models, in
+# order, inside the same call. They are named because fallbacks="default" leaves
+# a biology refusal of Claude Sonnet 5.5 unanswered. A model not listed here
+# gets no fallback: the API permits none for Claude Haiku 5.5.
+ANTHROPIC_FALLBACKS = {
+    "claude-fable-5-1": ("claude-opus-5", "claude-opus-4-8"),
+    "claude-fable-5": ("claude-opus-5", "claude-opus-4-8"),
+    "claude-opus-5-6": ("claude-opus-5-5", "claude-opus-5", "claude-opus-4-8"),
+    "claude-opus-5-5": ("claude-opus-5", "claude-opus-4-8"),
+    "claude-opus-5": ("claude-opus-4-8",),
+    "claude-sonnet-5-6": ("claude-sonnet-5-5", "claude-sonnet-5"),
+    "claude-sonnet-5-5": ("claude-sonnet-5",),
+}
+ANTHROPIC_FALLBACK_BETA = "server-side-fallback-2026-07-01"
+# A declined attempt with no output is billed in these refusal categories only.
+# One that wrote part of its answer is always billed.
+ANTHROPIC_BILLED_REFUSALS = {"bio", "frontier_llm", "reasoning_extraction"}
 ANTHROPIC_THINKING = {
     "type": "adaptive",
     # Summaries of the reasoning, and the notes the model writes between tool
@@ -466,6 +484,10 @@ class AnthropicMessagesClient:
             "thinking": copy.deepcopy(ANTHROPIC_THINKING),
             "betas": list(ANTHROPIC_BETAS),
         }
+        fallbacks = ANTHROPIC_FALLBACKS.get(request["model"])
+        if fallbacks:
+            params["fallbacks"] = [{"model": model} for model in fallbacks]
+            params["betas"].append(ANTHROPIC_FALLBACK_BETA)
         if system:
             params["system"] = system
         output_config = {}
@@ -643,8 +665,16 @@ class AnthropicMessagesClient:
             )
         if message.stop_reason == "model_context_window_exceeded":
             raise RuntimeError(f"{message.model} ran out of context window space.")
+        if message.stop_reason == "schema_enforcement_failed":
+            raise RuntimeError(f"{message.model} did not produce output that matches the requested schema.")
 
         blocks = list(message.content)
+        switches = [block for block in blocks if block.type == "fallback"]
+        for switch in switches:
+            self.trace(
+                f"[anthropic] {switch.from_.model} declined this request "
+                f"(category: {refusal_category(switch) or 'unspecified'}); {switch.to.model} took over."
+            )
         # After a fallback partway through a turn, the declined attempt's thinking
         # and tool calls are not replayed; its text is.
         boundary = max((index for index, block in enumerate(blocks) if block.type == "fallback"), default=-1)
@@ -696,7 +726,27 @@ class AnthropicMessagesClient:
             status="incomplete" if incomplete else "completed",
             incomplete_details={"reason": "max_output_tokens"} if incomplete else None,
             usage=usage,
+            declined_usage=declined_usage(usage, switches),
         )
+
+
+def refusal_category(switch):
+    return getattr(getattr(switch, "trigger", None), "category", None)
+
+
+def declined_usage(usage, switches):
+    """Usage records of the billed attempts that declined before a fallback model
+    answered. The response's own usage covers only the attempt that answered."""
+
+    # The last attempt answered. A fallback model can decline too, so any earlier
+    # attempt can be a declined one.
+    earlier = {attempt.model: attempt for attempt in (getattr(usage, "iterations", None) or [])[:-1]}
+    records = []
+    for switch in switches:
+        attempt = earlier.get(switch.from_.model)
+        if attempt and (attempt.output_tokens or refusal_category(switch) in ANTHROPIC_BILLED_REFUSALS):
+            records.append(usage_record(attempt, attempt.model))
+    return records
 
 
 def thinking_blocks(item):
