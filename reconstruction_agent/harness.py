@@ -93,6 +93,11 @@ evaluating_wait_condition = contextvars.ContextVar("evaluating_wait_condition", 
 # hold it while the run is paused; the second receives each response's tokens.
 before_model_request = None
 on_model_usage = None
+# Steering from the web app (see AgentEngine.steer_source and steer_accepted).
+steer_source = None
+on_steer_accepted = None
+# Extra developer text for the resume note, set by the web app's driver.
+app_resume_instructions = ""
 
 def create_response(**kwargs):
     return send_request(client, kwargs, redact_persisted_value, before_model_request, on_model_usage)
@@ -374,14 +379,15 @@ def persist_checkpoint(refresh_jobs=False):
     return store.save_checkpoint(session_id, active_ids, last_summary_item_id=session_runtime["last_summary_item_id"],
                                  durable_state=current_durable_state(refresh_jobs))
 
-def persist_appended_items(items, active_messages, origin, refresh_jobs=False):
+def persist_appended_items(items, active_messages, origin, refresh_jobs=False, delivery_id=None):
     items = redact_persisted_value(list(items))
     store, session_id = active_session_store()
     new_ids = []
     if store is not None:
         new_ids, _ = store.append_items_and_checkpoint(
             session_id, origin, items, active_item_ids=session_runtime["active_item_ids"],
-            last_summary_item_id=session_runtime["last_summary_item_id"], durable_state=current_durable_state(refresh_jobs))
+            last_summary_item_id=session_runtime["last_summary_item_id"], durable_state=current_durable_state(refresh_jobs),
+            delivery_id=delivery_id)
         session_runtime["active_item_ids"].extend(new_ids)
     remember_messages(items)
     if active_messages is None:
@@ -843,15 +849,17 @@ class ReconstructionEngine(AgentEngine):
         self.compaction_enabled = CONTEXT_COMPACTION_ENABLED
         self.compaction_threshold = CONTEXT_COMPACTION_THRESHOLD
         self.compaction_target_ratio = CONTEXT_COMPACTION_TARGET_RATIO
+        self.steer_source, self.steer_accepted = steer_source, on_steer_accepted
 
     def _create(self, request, parent):
         return create_response(**request)
 
-    def _append_root(self, items, origin, frame):
+    def _append_root(self, items, origin, frame, *, delivery_id=None):
         # REPL code can edit its view of the transcript. Rebuild that view
         # from the private frame when it diverges, never from tool-written data.
         changed = agent_memory.get("active_messages") != frame.messages
-        ids = persist_appended_items(items, frame.messages + items if changed else None, origin)
+        ids = persist_appended_items(items, frame.messages + items if changed else None, origin,
+                                     delivery_id=delivery_id)
         frame.messages.extend(items)
         # Commit tool results before a possibly slow or interrupted job scan.
         if origin == "tool" and python_globals.get("csw") is not None:
@@ -929,6 +937,7 @@ def run_agent(prompt=None, developer_instructions=None, resume=False):
         set_awaiting_continuation(True)
         persist_checkpoint()
         print_final(response)
+    return redact_runtime_secrets(response_text(response))
 
 def compact_configuration():
     return dict(enabled=CONTEXT_COMPACTION_ENABLED, context_window=CONTEXT_WINDOW,
@@ -1072,13 +1081,13 @@ def continuation_required(session):
         set_awaiting_continuation(session.status == "completed")
     return bool(session_runtime["durable_state"].get("awaiting_continuation"))
 
-def append_continuation_message(content):
-    """Atomically append a continuation and clear its durable prompt requirement."""
+def append_continuation_message(content, delivery_id=None):
+    """Atomically append a continuation (and the app's delivery id) and clear its durable prompt requirement."""
 
     previous = session_runtime["durable_state"]
     set_awaiting_continuation(False)
     try:
-        ids = append_resume_messages([{"role": "user", "content": content}])
+        ids = persist_appended_items([{"role": "user", "content": content}], None, "resume", delivery_id=delivery_id)
     except BaseException:
         python_globals["session_state"] = session_runtime["durable_state"] = previous
         raise
@@ -1108,6 +1117,8 @@ def build_resume_note(session, durable_state, recovered_recursive_calls=()):
             "with csw.find_job(...). CryoSPARC jobs may have continued while this process was stopped, so "
             "inspect current status before repeating any side effect.\n"
             f"Last known workspace jobs: {jobs_text}\n\n{recursive_recovery_text}{RLM_INSTRUCTIONS}")
+    if app_resume_instructions:
+        text += f"\n\n{app_resume_instructions}"
     return {"role": "developer", "content": text}
 
 def recover_interrupted_recursive_calls(store, session_id):

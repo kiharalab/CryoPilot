@@ -3,9 +3,14 @@
 What changed in each CryoPilot release. The website and the app show these notes
 as plain text, so write them for the people who use CryoPilot, without Markdown.
 
-## 0.7.0 - 2026-12-26
+## 0.7.0 - 2026-12-29
 
+- Steer a running agent at its next step or queue a message for its next turn. Review pending messages on the web or iPhone and resume held work after a stop or restart.
+- Answer an agent's question with a suggested choice or your own words. Queued messages wait for your answer.
+- Choose which questions, run completions, errors and spending pauses to hear about on iPhone. Background notifications require a relay configured for Apple Push Notification service.
+- Open a side chat to ask about the current session while the main agent keeps working. Bring a reply back to the main conversation when you choose.
 - Connect the CryoPilot iOS app from Settings > iPhone using a QR code over an end-to-end encrypted relay, without opening ports on your computer. Self-hosted labs can configure a custom relay address and optional access token.
+- Mobile viewers can request compressed map overviews and full-resolution close-ups without downloading the entire map.
 - Redesigned the first-run setup, sign-in, license and iPhone pairing screens with shorter text, smoother transitions and reduced-motion support.
 - Added gpt-6.3-astra, claude-opus-5-6 and claude-sonnet-5-6 to the default model list and pricing table.
 - Added Anthropic server-side fallback handling for biology safety declines, keeping declined-attempt usage and fallback notes in the session log.

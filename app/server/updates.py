@@ -425,6 +425,9 @@ _job: dict[str, Any] = {"state": "idle", "version": None, "done": 0, "total": 0,
 _new_program: Path | None = None
 # serve.py sets this to stop the server, and starts the new program once it has stopped.
 stop_server: Callable[[], None] | None = None
+# Both HTTP requests and automatic queue dispatch must exclude a restart
+# until a driver takes responsibility for the turn.
+restart_lock = threading.Lock()
 restart_requested = False
 
 

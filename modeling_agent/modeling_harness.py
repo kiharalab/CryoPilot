@@ -376,12 +376,14 @@ class ModelingHarness(AgentEngine):
                  limits: Limits | None = None, environment_factory=None,
                  instructions: str | None = None, child_overlay: str | None = None,
                  context_window: int | None = None, max_images_per_call: int = MAX_IMAGES_PER_CALL,
-                 app_requests=None):
+                 app_requests=None, resume_instructions: str = ""):
         self.client, self.model, self.tools = client, model, TOOLS
         self.store, self.session_id = store, session_id
         self.root, self.workspace = Path(root).resolve(), Path(workspace).resolve()
         self.emit_callback, self.before_model_request = emit, before_model_request
         self.app_requests = app_requests
+        # Extra developer text for the resume note (the app adds conventions old sessions lack).
+        self.resume_instructions = str(resume_instructions or "").strip()
         self.secrets = dict(secrets or {})
         self.sensitive_values: list[str] = []
         self.guessed_sensitive_values = list(dict.fromkeys(
@@ -425,6 +427,7 @@ class ModelingHarness(AgentEngine):
         self.code_files: list[str] = []
         self.interrupted_partial: dict | None = None
         self.stop_requested = False
+        self.turn_pending = False  # a message saved by accept_turn waits for run_turn
         self.closed = False
 
         self.rlm = RecursiveAgent(self)
@@ -471,11 +474,58 @@ class ModelingHarness(AgentEngine):
         if value and value not in self.sensitive_values:
             self.sensitive_values.append(value)
 
-    def run_turn(self, content: str) -> TurnResult:
-        """Run the agent on one user message until it answers, is stopped, or fails."""
+    def accept_turn(self, content: str, delivery_id: str | None = None) -> None:
+        """Save a user message (with the app's ``delivery_id``) as the next turn; ``run_turn()`` runs it.
+
+        The app acknowledges a message only after this, so a saved delivery is
+        never lost in a crash.
+        """
 
         if self.closed:
             raise RuntimeError("This harness is closed.")
+        self._repair_unmatched_calls()
+        message = {"role": "user", "content": str(content)}
+        if not self.full_history:
+            items, origin = [{"role": "developer", "content": self.instructions}, message], "bootstrap"
+        else:
+            items, origin = [message], "resume"
+        self.root_turn_item_id = self._append_root(items, origin, delivery_id=delivery_id)[-1]
+        self.turn_pending = True
+
+    def resume_unanswered_turn(self, item_id: int) -> bool:
+        """Resume only an untouched submission explicitly resent by the app."""
+        snapshot = self.store.load_snapshot(self.session_id)
+        if snapshot.session.status in ("interrupted", "error"):
+            return False
+        # On restart we append a developer note. Any other later item means
+        # the model already responded or the conversation has moved on.
+        for item in reversed(snapshot.active_items):
+            if item.payload.get("role") == "developer":
+                continue
+            if item.id != item_id or item.origin == "steer" or item.payload.get("role") != "user":
+                return False
+            self.root_turn_item_id = item_id
+            self.turn_pending = True
+            return True
+        return False
+
+    def discard_turn(self, message: str = "Stopped by the user.") -> TurnResult:
+        """End an accepted turn without running it (a Stop that came first)."""
+
+        self.turn_pending = False
+        self._settle("interrupted", message)
+        return TurnResult("interrupted", message)
+
+    def run_turn(self, content: str | None = None) -> TurnResult:
+        """Run the agent on one user message until it answers, is stopped, or fails.
+
+        Without ``content`` it runs the message saved by ``accept_turn``.
+        """
+
+        if self.closed:
+            raise RuntimeError("This harness is closed.")
+        if content is None and not self.turn_pending:
+            raise RuntimeError("No user message was accepted for this turn.")
         self.turn_calls = self.turn_child_model_turns = 0
         self.stop_requested = False
         with self._sigint(self._on_stop_signal):
@@ -483,14 +533,10 @@ class ModelingHarness(AgentEngine):
 
     def _run_turn(self, content):
         try:
-            self._repair_unmatched_calls()
+            if content is not None:
+                self.accept_turn(content)
+            self.turn_pending = False
             self.store.set_status(self.session_id, "running")
-            message = {"role": "user", "content": str(content)}
-            if not self.full_history:
-                ids = self._append_root([{"role": "developer", "content": self.instructions}, message], "bootstrap")
-            else:
-                ids = self._append_root([message], "resume")
-            self.root_turn_item_id = ids[-1]
             response = self._run_frame(self._root_frame())
             text = self._redact_text(llm_client.response_text(response))
             self.store.set_status(self.session_id, "completed")
@@ -676,11 +722,12 @@ class ModelingHarness(AgentEngine):
         self.last_summary = compaction_summary_from_message(snapshot.last_summary)
         self.compactions = transcript.compaction_history(snapshot)
 
-    def _append_root(self, items, origin, frame=None):
+    def _append_root(self, items, origin, frame=None, *, delivery_id=None):
         items = self._redact(list(items))
         new_ids, _ = self.store.append_items_and_checkpoint(
             self.session_id, origin, items, active_item_ids=list(self.active_item_ids),
-            last_summary_item_id=self.last_summary_item_id, durable_state=self._durable_state())
+            last_summary_item_id=self.last_summary_item_id, durable_state=self._durable_state(),
+            delivery_id=delivery_id)
         self.active_item_ids.extend(new_ids)
         self.active_messages.extend(items)
         self.full_history.extend(copy.deepcopy(items))
@@ -716,6 +763,8 @@ class ModelingHarness(AgentEngine):
                 "\nThese unfinished sub-agent calls were marked interrupted and were not replayed: "
                 f"{recovered_ids}. Read their traces with rlm.history(call_id) before delegating again."
             )
+        if self.resume_instructions:
+            text += f"\n\n{self.resume_instructions}"
         return {"role": "developer", "content": text}
 
     def _repair_unmatched_calls(self):

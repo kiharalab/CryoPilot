@@ -29,6 +29,7 @@ import random
 import re
 import secrets
 import socket
+import ssl
 import threading
 import time
 from dataclasses import dataclass, field
@@ -36,6 +37,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 from urllib.parse import quote, unquote, urlencode, urlsplit
 
+import certifi
 from websockets.asyncio.client import connect
 
 from . import auth
@@ -363,7 +365,8 @@ def _response_headers(raw: list[tuple[bytes, bytes]]) -> dict[str, str]:
 
 
 async def serve_request(
-    app: Callable, message: dict[str, Any], emit: Emit, cancelled: asyncio.Event, *, max_response: int = MAX_RESPONSE_BODY
+    app: Callable, message: dict[str, Any], emit: Emit, cancelled: asyncio.Event, *,
+    max_response: int = MAX_RESPONSE_BODY, device_id: str | None = None,
 ) -> None:
     """Run one tunnelled request against the ASGI app and emit res_head, res_chunk, and res_end.
 
@@ -379,6 +382,8 @@ async def serve_request(
         query_string = _query_string(message.get("query"))
         body = _request_body(message.get("body_b64"))
         scope = build_scope(method, path, query_string, message.get("headers"), body)
+        # Authenticated by the handshake, independent of client headers and URL parameters.
+        scope["extensions"]["cryopilot.relay"]["device_id"] = device_id
     except UnicodeEncodeError:
         await respond_error(emit, rid, 400, "Invalid request encoding.")
         return
@@ -665,7 +670,7 @@ class RelayHost:
 
     async def _run_request(self, session: ClientSession, rid: str, message: dict[str, Any], emit: Emit, cancelled: asyncio.Event) -> None:
         try:
-            await serve_request(self.app, message, emit, cancelled, max_response=self.max_response)
+            await serve_request(self.app, message, emit, cancelled, max_response=self.max_response, device_id=session.device_id)
         except asyncio.CancelledError:
             # Cancelled after the grace period. A dropped session needs no answer.
             if not session.closed:
@@ -742,8 +747,15 @@ _socket_log.addHandler(logging.NullHandler())
 
 
 def _connect(url: str, headers: dict[str, str]):
+    context = None
+    if urlsplit(url).scheme == "wss":
+        # Packaged OpenSSL may look for certificates in the build distro's paths.
+        # Add the bundled roots while keeping local CAs for self-hosted relays.
+        context = ssl.create_default_context()
+        context.load_verify_locations(cafile=certifi.where())
     return _RelayConnection(
         url,
+        ssl=context,
         additional_headers=headers,
         user_agent_header=f"CryoPilot/{VERSION}",
         logger=_socket_log,
@@ -764,6 +776,8 @@ def _connection_error(exc: BaseException) -> str:
         return f"The relay answered with HTTP {status}."
     if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
         return "The relay did not answer in time."
+    if isinstance(exc, ssl.SSLCertVerificationError):
+        return "Cannot verify the relay's TLS certificate."
     if isinstance(exc, OSError):
         return "Cannot reach the relay. Check the address and this computer's internet connection."
     return "The connection to the relay was lost."

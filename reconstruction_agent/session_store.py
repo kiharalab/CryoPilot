@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator, Mapping, Sequence
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 DEFAULT_DATABASE_PATH = Path("~/.cryopilot/sessions.sqlite3").expanduser()
 DEFAULT_RECURSION_CONFIG = {
     "max_depth": 4,
@@ -340,6 +340,10 @@ class SessionStore:
         if version == 1:
             self._validate_schema(version=1)
             self._migrate_v1_to_v2()
+            version = 2
+
+        if version == 2:
+            self._migrate_v2_to_v3()
             return
 
         if version != SCHEMA_VERSION:
@@ -438,6 +442,7 @@ class SessionStore:
                 ON compactions(session_id, ordinal)
             """,
             *self._recursive_schema_statements(),
+            *self._delivery_schema_statements(),
         )
         self.connection.execute("BEGIN IMMEDIATE")
         try:
@@ -451,6 +456,23 @@ class SessionStore:
         else:
             self.connection.commit()
         self._validate_schema(version=SCHEMA_VERSION)
+
+    @staticmethod
+    def _delivery_schema_statements() -> tuple[str, ...]:
+        # One row per app message (delivery) that reached the transcript. It is
+        # written in the same transaction as the user item, so after a crash
+        # the app can tell whether a message it sent was saved.
+        return (
+            """
+            CREATE TABLE deliveries (
+                session_id TEXT NOT NULL REFERENCES sessions(id),
+                delivery_id TEXT NOT NULL,
+                item_id INTEGER NOT NULL REFERENCES conversation_items(id),
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (session_id, delivery_id)
+            )
+            """,
+        )
 
     @staticmethod
     def _recursive_schema_statements() -> tuple[str, ...]:
@@ -600,13 +622,28 @@ class SessionStore:
             self._raise_on_foreign_key_violations()
             # The version is deliberately the final migration write.  A failure
             # at any preceding stage therefore leaves a clean, reopenable v1 DB.
-            self.connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            self.connection.execute("PRAGMA user_version = 2")
         except BaseException:
             self.connection.rollback()
             raise
         else:
             self.connection.commit()
-        self._validate_schema(version=SCHEMA_VERSION)
+        self._validate_schema(version=2)
+
+    def _migrate_v2_to_v3(self) -> None:
+        with self._transaction() as connection:
+            # Another driver may have upgraded this database while we waited
+            # for the write lock. Validate the schema we actually acquired.
+            version = connection.execute("PRAGMA user_version").fetchone()[0]
+            if version == 2:
+                self._validate_schema(version=2)
+                for statement in self._delivery_schema_statements():
+                    connection.execute(statement)
+                self._raise_on_foreign_key_violations()
+                connection.execute("PRAGMA user_version = 3")
+            elif version != 3:
+                raise SchemaVersionError(f"Unexpected schema version {version} during migration")
+        self._validate_schema(version=3)
 
     def _raise_on_foreign_key_violations(self) -> None:
         violations = self.connection.execute("PRAGMA foreign_key_check").fetchall()
@@ -638,7 +675,7 @@ class SessionStore:
             },
         }
         expected = {table: set(columns) for table, columns in v1_expected.items()}
-        if version == 2:
+        if version >= 2:
             expected["sessions"].add("recursion_config_json")
             expected.update(
                 {
@@ -662,6 +699,8 @@ class SessionStore:
                     },
                 }
             )
+        if version >= 3:
+            expected["deliveries"] = {"session_id", "delivery_id", "item_id", "created_at"}
 
         actual_tables = {
             row[0]
@@ -687,7 +726,7 @@ class SessionStore:
             "conversation_items_are_immutable_on_update",
             "conversation_items_are_immutable_on_delete",
         }
-        if version == 2:
+        if version >= 2:
             required_triggers.update(
                 {
                     "recursive_items_are_immutable_on_update",
@@ -941,8 +980,13 @@ class SessionStore:
         last_summary_item_id: int | None = None,
         last_summary_new_item_index: int | None = None,
         durable_state: Any = None,
+        delivery_id: str | None = None,
     ) -> tuple[list[int], int]:
         """Atomically append transcript items and advance the active checkpoint.
+
+        With ``delivery_id`` (the app's id for a user message) the last
+        appended item is recorded as that delivery in the same transaction, so
+        ``has_delivery`` is true exactly when the message is in the transcript.
 
         ``active_item_ids`` describes the existing active items.  Newly appended
         IDs are inserted at ``new_item_position`` (or appended by default).  A
@@ -968,6 +1012,14 @@ class SessionStore:
             new_ids = self._append_items_tx(
                 connection, session_id, origin, payload_jsons
             )
+            if delivery_id is not None:
+                if not new_ids:
+                    raise ValueError("A delivery needs an appended item")
+                connection.execute(
+                    "INSERT INTO deliveries (session_id, delivery_id, item_id, created_at) "
+                    "VALUES (?, ?, ?, ?)",
+                    (session_id, str(delivery_id), new_ids[-1], _utcnow()),
+                )
             position = len(existing_active) if new_item_position is None else new_item_position
             if not 0 <= position <= len(existing_active):
                 raise ValueError("new_item_position is outside the active item list")
@@ -2269,6 +2321,19 @@ class SessionStore:
             (call_id,),
         ).fetchall()
         return [int(row[0]) for row in rows]
+
+    def has_delivery(self, session_id: str, delivery_id: str) -> bool:
+        """Whether the app message ``delivery_id`` was saved in this session's transcript."""
+
+        return self.delivery_item_id(session_id, delivery_id) is not None
+
+    def delivery_item_id(self, session_id: str, delivery_id: str) -> int | None:
+        """The exact user item saved for an app submission, if present."""
+        row = self.connection.execute(
+            "SELECT item_id FROM deliveries WHERE session_id = ? AND delivery_id = ?",
+            (session_id, str(delivery_id)),
+        ).fetchone()
+        return row["item_id"] if row else None
 
     def list_conversation_items(self, session_id: str) -> list[ConversationItemRecord]:
         self.get_session(session_id)

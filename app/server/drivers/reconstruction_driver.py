@@ -34,11 +34,14 @@ if "__compiled__" not in globals():
     sys.path.insert(0, str(RECONSTRUCTION_ROOT))
     sys.path.insert(0, str(DRIVER_DIR))
 
-from protocol import CommandReader, Emitter, RunGate, redirect_stdout_to_stderr  # noqa: E402
+from protocol import CommandReader, Emitter, RunGate, SteerInbox, redirect_stdout_to_stderr  # noqa: E402
 
 emitter = Emitter()
+# Steers for the running turn; open only while a turn runs (see protocol.py).
+steers = SteerInbox()
 redirect_stdout_to_stderr()
 
+import agent_question  # noqa: E402
 import harness as H  # noqa: E402
 import llm_client  # noqa: E402
 from cryosparc_repl import connect_cryosparc  # noqa: E402
@@ -86,7 +89,13 @@ def run_turn(store: SessionStore, session_id: str, *, prompt=None, developer=Non
     status("running", "Agent is working")
     store.set_status(session_id, "running")
     try:
-        H.run_agent(prompt, developer_instructions=developer, resume=resume)
+        # The inbox closes before any turn_end, so a steer the turn did not
+        # take is dropped here and the server sends it again as a message.
+        steers.open()
+        try:
+            answer = H.run_agent(prompt, developer_instructions=developer, resume=resume)
+        finally:
+            steers.close()
     except KeyboardInterrupt:
         H.settle_after_turn(store, session_id, "interrupted", error="Stopped from the web app")
         status("interrupted", "Stopped")
@@ -103,7 +112,23 @@ def run_turn(store: SessionStore, session_id: str, *, prompt=None, developer=Non
         status("error", store.get_session(session_id).last_error)
     else:
         status("idle", "Waiting for your next message")
-    emitter.emit("turn_end", outcome=outcome)
+    # The settled outcome decides: a turn whose checkpoint failed asks nothing.
+    question = agent_question.parse_question(answer) if outcome == "completed" and isinstance(answer, str) else None
+    emitter.emit("turn_end", outcome=outcome, **({"question": question} if question else {}))
+
+
+def accept_message(store: SessionStore, session_id: str, content: str, delivery_id: str | None) -> bool:
+    """Save a user message, then acknowledge it. False when it was saved before (a resend)."""
+
+    accepted = {"delivery_id": delivery_id} if delivery_id else {}
+    if delivery_id and store.has_delivery(session_id, delivery_id):
+        emitter.emit("user_turn_accepted", **accepted, duplicate=True)
+        status("idle", "Waiting for your next message")
+        emitter.emit("turn_end", outcome="completed", duplicate=True)
+        return False
+    H.append_continuation_message(content, delivery_id)
+    emitter.emit("user_turn_accepted", **accepted)
+    return True
 
 
 def command_loop(store: SessionStore, session_id: str, reader: CommandReader) -> None:
@@ -121,9 +146,9 @@ def command_loop(store: SessionStore, session_id: str, reader: CommandReader) ->
         content = str(command.get("content") or "").strip()
         if not content:
             continue
-        emitter.emit("user_turn_accepted")
-        H.append_continuation_message(content)
-        run_turn(store, session_id, resume=True)
+        delivery_id = str(command.get("delivery_id") or "").strip() or None
+        if accept_message(store, session_id, content, delivery_id):
+            run_turn(store, session_id, resume=True)
 
 
 def start_new(args: argparse.Namespace, store: SessionStore):
@@ -155,9 +180,17 @@ def start_resume(args: argparse.Namespace, store: SessionStore):
     session = snapshot.session
     emitter.emit("session", harness_session_id=session.id)
     H.restore_session(store, snapshot)
+    # Sessions begun before the app had questions learn the convention from the resume note.
+    if not knows_questions(snapshot.active_messages):
+        H.app_resume_instructions = agent_question.INSTRUCTIONS
     csw, _credentials = connect(session.cryosparc_url, session.cryosparc_email)
     status("initializing", "Re-binding the CryoSPARC project and workspace")
     return session.id, csw
+
+
+def knows_questions(messages) -> bool:
+    return any(message.get("role") == "developer" and agent_question.LANGUAGE in str(message.get("content"))
+               for message in messages if isinstance(message, dict))
 
 
 def run_session(args: argparse.Namespace, store: SessionStore, reader: CommandReader) -> str:
@@ -178,6 +211,7 @@ def run_session(args: argparse.Namespace, store: SessionStore, reader: CommandRe
         run_turn(store, session_id, resume=True)
     else:
         prompt, developer = H.initial_prompts(store, session_id, manifest)
+        developer = f"{developer}\n\n{agent_question.INSTRUCTIONS}"
         run_turn(store, session_id, prompt=prompt, developer=developer)
     command_loop(store, session_id, reader)
     return session_id
@@ -197,7 +231,9 @@ def main() -> int:
     gate = RunGate(status)
     H.before_model_request = gate.hold
     H.on_model_usage = report_usage
-    reader = CommandReader(gate)
+    H.steer_source = steers.take
+    H.on_steer_accepted = lambda delivery_id: emitter.emit("steer_accepted", delivery_id=delivery_id)
+    reader = CommandReader(gate, steers=steers)
     store = SessionStore(args.session_db)
     session_id = None
     try:

@@ -98,6 +98,12 @@ class AgentProcess:
         # The stored user event of a message sent but not yet taken up; it is
         # removed if the driver exits without taking the message up.
         self.waiting_event_id: int | None = None
+        # Delivery ids (delivery.py) written to this driver and not yet taken
+        # up: the message waiting to start a turn, and steers for the running
+        # turn. They go out with the "exited" event, so only this driver's
+        # messages are put back in the queue when it ends.
+        self.waiting_delivery_id: str | None = None
+        self.steering: set[str] = set()
         self._on_event = on_event
         self._on_log = on_log
         self._stdin_lock = threading.Lock()
@@ -145,7 +151,13 @@ class AgentProcess:
                 self.detail = "Agent is working"
                 self.message_waiting = False
                 self.waiting_event_id = None
+                self.waiting_delivery_id = None
                 self.last_error = ""
+            if event.get("event") == "steer_accepted":
+                self.steering.discard(str(event.get("delivery_id") or ""))
+            if event.get("event") == "turn_end":
+                # A steer the turn did not take up goes back to the queue (delivery.py).
+                self.steering.clear()
             if event.get("event") == "error":
                 self.last_error = str(event.get("message") or "")
             if event.get("event") == "status":
@@ -162,8 +174,9 @@ class AgentProcess:
                     pipe.close()
                 except OSError:
                     pass
-        if self.message_waiting and self.waiting_event_id is not None and not self.stop_requested:
-            # The driver ended before it took the message up: it was never delivered.
+        if self.message_waiting and self.waiting_event_id is not None and not self.waiting_delivery_id and not self.stop_requested:
+            # Legacy sends have no delivery row. For tracked messages, the
+            # exit handler below moves the transcript entry back to the queue.
             self._on_event(self.session_id, {"event": "undelivered", "event_id": self.waiting_event_id})
             self.waiting_event_id = None
         if self.state not in {"stopped", "error"}:
@@ -179,6 +192,10 @@ class AgentProcess:
                 self.session_id,
                 {"event": "status", "state": self.state, "detail": self.detail, "returncode": self.returncode},
             )
+        # Last: the queued messages this driver never took up go back to the queue.
+        unaccepted = sorted(self.steering) + ([self.waiting_delivery_id] if self.waiting_delivery_id else [])
+        if unaccepted:
+            self._on_event(self.session_id, {"event": "exited", "returncode": self.returncode, "deliveries": unaccepted})
 
     def _pump_stderr(self) -> None:
         assert self.process.stderr is not None
@@ -375,9 +392,12 @@ class ProcessManager:
             )
             return self._register(process)
 
-    def send_message(self, session_id: str, content: str, *, event_id: int | None = None) -> None:
-        """Send a message. ``event_id`` is its stored user event, removed if the
-        driver exits before it takes the message up."""
+    def send_message(
+        self, session_id: str, content: str, *, event_id: int | None = None, delivery_id: str | None = None
+    ) -> None:
+        """Send a message that starts a turn. ``event_id`` is its stored user
+        event, removed if the driver exits before it takes the message up.
+        ``delivery_id`` is its row in the delivery queue; the driver echoes it."""
 
         process = self.get(session_id)
         if process is None:
@@ -386,11 +406,31 @@ class ProcessManager:
             raise RuntimeError(process.exit_message())
         process.message_waiting = True
         process.waiting_event_id = event_id
+        process.waiting_delivery_id = delivery_id
+        command = {"op": "message", "content": content}
+        if delivery_id:
+            command["delivery_id"] = delivery_id
         try:
-            process.send({"op": "message", "content": content})
+            process.send(command)
         except Exception:
             process.message_waiting = False
             process.waiting_event_id = None
+            process.waiting_delivery_id = None
+            raise
+
+    def send_steer(self, session_id: str, content: str, *, delivery_id: str) -> None:
+        """Give the running turn a message to read at its next step. It does not
+        start a turn, so the turn's own state is left alone. A driver that does
+        not take it up before the turn ends leaves it for the queue."""
+
+        process = self.get(session_id)
+        if process is None or not process.alive:
+            raise RuntimeError("The agent is not running for this session")
+        process.steering.add(delivery_id)
+        try:
+            process.send({"op": "steer", "content": content, "delivery_id": delivery_id})
+        except Exception:
+            process.steering.discard(delivery_id)
             raise
 
     def pause(self, session_id: str, detail: str = "") -> None:
@@ -420,7 +460,9 @@ class ProcessManager:
         if process is not None:
             process.shutdown()
             with self._lock:
-                self._processes.pop(session_id, None)
+                # A driver started for the session while this one stopped stays.
+                if self._processes.get(session_id) is process:
+                    self._processes.pop(session_id, None)
 
     def stop_all(self) -> None:
         with self._lock:

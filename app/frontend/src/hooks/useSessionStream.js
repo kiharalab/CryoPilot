@@ -25,7 +25,7 @@ function statusFromRuntime(runtime) {
 
 /**
  * Returns {status, items, events, recursiveCalls, loading, error,
- * agentError, lastTurn, activeSince, connected, removedMessage, refresh, reload}.
+ * agentError, lastTurn, activeSince, connected, removedMessage, inboxVersion, sideChatsVersion, refresh, reload}.
  *   items/recursiveCalls  reconstruction transcript (trace.py nodes)
  *   events                modeling events
  *   removedMessage        {id, text} of the last user message the server took back
@@ -35,6 +35,8 @@ function statusFromRuntime(runtime) {
  *   activeSince           ms timestamp when this view saw the agent start working; a pause keeps it
  *   resumedAt             ms timestamp when a pause at the spending limit last ended
  *   connected             the live feed is up; while it is down, status may be out of date
+ *   inboxVersion          changes when the queue or the agent's question may have changed
+ *   sideChatsVersion      changes when the side chats may have changed
  */
 export function useSessionStream(session) {
   const sessionId = session?.id
@@ -52,6 +54,10 @@ export function useSessionStream(session) {
   const [connected, setConnected] = useState(true)
   const [resumedAt, setResumedAt] = useState(null)
   const [attempt, setAttempt] = useState(0)
+  // Bumped when the server says the inbox (queue, question) or the side chats changed, and on every
+  // reconnect, since a change announced while the feed was down is lost. Readers refetch on a change.
+  const [inboxVersion, setInboxVersion] = useState(0)
+  const [sideChatsVersion, setSideChatsVersion] = useState(0)
 
   const cursorRef = useRef(0)
   // The events as last set, so a removal can see a record that arrived in the same tick.
@@ -160,7 +166,9 @@ export function useSessionStream(session) {
           removedRef.current.add(id)
           const { list, removed } = removeById(eventsRef.current, id)
           updateEvents(() => list)
-          if (removed?.kind === 'user') setRemovedMessage({ id, text: String(removed.payload?.text || '') })
+          // A recovered delivery is already actionable in the queue. Putting
+          // it back in the editor as well invites sending the same work twice.
+          if (removed?.kind === 'user') setRemovedMessage({ id, text: event.requeued ? '' : String(removed.payload?.text || '') })
           break
         }
         case 'turn_end':
@@ -185,6 +193,12 @@ export function useSessionStream(session) {
         case 'snapshot_request':
           answerSnapshot(sessionId, event.id)
           break
+        case 'inbox':
+          setInboxVersion((value) => value + 1)
+          break
+        case 'side_chats':
+          setSideChatsVersion((value) => value + 1)
+          break
         default:
           break
       }
@@ -201,6 +215,8 @@ export function useSessionStream(session) {
         setConnected(true)
         refreshTail()
         refreshState(sessionId)
+        setInboxVersion((value) => value + 1)
+        setSideChatsVersion((value) => value + 1)
       }
       source.onerror = () => {
         source?.close()
@@ -285,6 +301,8 @@ export function useSessionStream(session) {
     resumedAt,
     connected,
     removedMessage,
+    inboxVersion,
+    sideChatsVersion,
     refresh: refreshTail,
     reload,
   }

@@ -36,7 +36,7 @@ class SessionStoreTests(unittest.TestCase):
 
     def test_schema_pragmas_and_uuid_session_metadata(self):
         self.assertEqual(
-            self.store.connection.execute("PRAGMA user_version").fetchone()[0], 2
+            self.store.connection.execute("PRAGMA user_version").fetchone()[0], 3
         )
         self.assertEqual(
             self.store.connection.execute("PRAGMA foreign_keys").fetchone()[0], 1
@@ -319,7 +319,7 @@ class SessionStoreTests(unittest.TestCase):
         self.store.close()
         newer_path = Path(self.temporary_directory.name) / "newer.sqlite3"
         connection = sqlite3.connect(newer_path)
-        connection.execute("PRAGMA user_version = 3")
+        connection.execute("PRAGMA user_version = 4")
         connection.close()
 
         with self.assertRaisesRegex(SchemaVersionError, "newer"):

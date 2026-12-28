@@ -13,6 +13,7 @@ import re
 import sqlite3
 import threading
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -50,6 +51,13 @@ class AppStore:
     def close(self) -> None:
         with self._lock:
             self._connection.close()
+
+    @contextmanager
+    def transaction(self):
+        """Keep related writes together on the shared, autocommit connection."""
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            yield
 
     # ------------------------------------------------------------------ schema
     def _create_schema(self) -> None:
@@ -117,6 +125,55 @@ class AppStore:
                     state_json TEXT NOT NULL DEFAULT '{}',
                     updated_at TEXT NOT NULL
                 );
+                -- Messages for an agent (delivery.py). A row is written before the
+                -- message goes to the driver, so a queue survives a restart and a
+                -- retried request (same client_id) is recorded once. Its id is the
+                -- delivery_id the driver echoes back when it takes the message up.
+                CREATE TABLE IF NOT EXISTS deliveries (
+                    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id TEXT NOT NULL UNIQUE,
+                    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                    client_id TEXT,
+                    mode TEXT NOT NULL,
+                    state TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    position INTEGER NOT NULL,
+                    event_id INTEGER,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS deliveries_session ON deliveries(session_id, state, position);
+                CREATE UNIQUE INDEX IF NOT EXISTS deliveries_client ON deliveries(session_id, client_id)
+                    WHERE client_id IS NOT NULL;
+                -- Per session: whether its queue waits for the user, and the
+                -- agent's open question ({id, prompt, options}) if it asked one.
+                CREATE TABLE IF NOT EXISTS session_inbox (
+                    session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+                    held INTEGER NOT NULL DEFAULT 0,
+                    question_json TEXT,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS side_chats (
+                    id TEXT PRIMARY KEY,
+                    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                    title TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS side_chats_session ON side_chats(session_id, updated_at);
+                CREATE TABLE IF NOT EXISTS side_chat_messages (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    chat_id TEXT NOT NULL REFERENCES side_chats(id) ON DELETE CASCADE,
+                    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                    role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+                    content TEXT NOT NULL,
+                    -- Set on questions only; the key a resent question is found by.
+                    client_id TEXT,
+                    model TEXT,
+                    created_at TEXT NOT NULL,
+                    UNIQUE (session_id, client_id)
+                );
+                CREATE INDEX IF NOT EXISTS side_chat_messages_chat ON side_chat_messages(chat_id, id);
                 CREATE TABLE IF NOT EXISTS paired_devices (
                     device_id TEXT PRIMARY KEY,
                     public_key TEXT NOT NULL,
@@ -491,6 +548,127 @@ class AppStore:
             ).fetchone()
         return row is not None
 
+    # -------------------------------------------------------------- deliveries
+    # States: pending (queued), dispatched (written to the driver, not yet taken
+    # up), delivered, cancelled. Rows are kept after delivery so a retried
+    # request with the same client_id still finds its message.
+    @staticmethod
+    def _delivery(row: sqlite3.Row) -> dict[str, Any]:
+        return {key: row[key] for key in ("id", "session_id", "client_id", "mode", "state", "content", "position", "event_id")}
+
+    def add_delivery(
+        self, session_id: str, *, content: str, mode: str, state: str, client_id: str | None = None
+    ) -> tuple[dict[str, Any], bool]:
+        """Record a message at the end of the session's order. With a client_id
+        already used in this session, returns that row and False instead."""
+
+        now = utcnow()
+        delivery_id = uuid.uuid4().hex
+        with self._lock:
+            if client_id:
+                existing = self.find_delivery_by_client(session_id, client_id)
+                if existing is not None:
+                    return existing, False
+            self._connection.execute(
+                """
+                INSERT INTO deliveries (id, session_id, client_id, mode, state, content, position, event_id, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?,
+                        (SELECT COALESCE(MAX(position), 0) + 1 FROM deliveries WHERE session_id = ?), NULL, ?, ?)
+                """,
+                (delivery_id, session_id, client_id or None, mode, state, content, session_id, now, now),
+            )
+            return self.get_delivery(delivery_id), True
+
+    def get_delivery(self, delivery_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._connection.execute("SELECT * FROM deliveries WHERE id = ?", (delivery_id,)).fetchone()
+        return None if row is None else self._delivery(row)
+
+    def find_delivery_by_client(self, session_id: str, client_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT * FROM deliveries WHERE session_id = ? AND client_id = ?", (session_id, client_id)
+            ).fetchone()
+        return None if row is None else self._delivery(row)
+
+    def list_deliveries(self, session_id: str, states: tuple[str, ...]) -> list[dict[str, Any]]:
+        """The session's rows in these states, in delivery order."""
+
+        marks = ", ".join("?" for _ in states)
+        with self._lock:
+            rows = self._connection.execute(
+                f"SELECT * FROM deliveries WHERE session_id = ? AND state IN ({marks}) ORDER BY position, seq",
+                (session_id, *states),
+            ).fetchall()
+        return [self._delivery(row) for row in rows]
+
+    def update_delivery(self, delivery_id: str, *, expect: tuple[str, ...] | None = None, **fields: Any) -> bool:
+        """Change a row's mode, state, or event_id; with ``expect``, only while
+        its state is one of those. False when nothing changed hands."""
+
+        allowed = {"mode", "state", "event_id"}
+        updates = {key: value for key, value in fields.items() if key in allowed}
+        assignments = [f"{key} = ?" for key in updates] + ["updated_at = ?"]
+        values: list[Any] = [*updates.values(), utcnow(), delivery_id]
+        query = f"UPDATE deliveries SET {', '.join(assignments)} WHERE id = ?"
+        if expect:
+            query += f" AND state IN ({', '.join('?' for _ in expect)})"
+            values += list(expect)
+        with self._lock:
+            return self._connection.execute(query, values).rowcount > 0
+
+    def move_delivery_to_front(self, delivery_id: str) -> None:
+        """Put a row ahead of everything else in its session's order."""
+
+        with self._lock:
+            self._connection.execute(
+                """
+                UPDATE deliveries SET position = (
+                    SELECT COALESCE(MIN(position), 1) - 1 FROM deliveries d WHERE d.session_id = deliveries.session_id
+                ), updated_at = ? WHERE id = ?
+                """,
+                (utcnow(), delivery_id),
+            )
+
+    def delete_delivery(self, delivery_id: str) -> None:
+        with self._lock:
+            self._connection.execute("DELETE FROM deliveries WHERE id = ?", (delivery_id,))
+
+    def sessions_with_deliveries(self, states: tuple[str, ...]) -> list[str]:
+        marks = ", ".join("?" for _ in states)
+        with self._lock:
+            rows = self._connection.execute(
+                f"SELECT DISTINCT session_id FROM deliveries WHERE state IN ({marks})", states
+            ).fetchall()
+        return [row["session_id"] for row in rows]
+
+    def get_inbox(self, session_id: str) -> tuple[bool, dict[str, Any] | None]:
+        """Whether the session's queue is held, and its open question."""
+
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT held, question_json FROM session_inbox WHERE session_id = ?", (session_id,)
+            ).fetchone()
+        if row is None:
+            return False, None
+        return bool(row["held"]), json.loads(row["question_json"]) if row["question_json"] else None
+
+    def set_inbox(self, session_id: str, **fields: Any) -> None:
+        """Set ``held`` (bool) and/or ``question`` (dict or None) for a session."""
+
+        with self._lock:
+            held, question = self.get_inbox(session_id)
+            held = bool(fields.get("held", held))
+            question = fields.get("question", question)
+            self._connection.execute(
+                """
+                INSERT INTO session_inbox (session_id, held, question_json, updated_at) VALUES (?, ?, ?, ?)
+                ON CONFLICT(session_id) DO UPDATE SET held = excluded.held, question_json = excluded.question_json,
+                    updated_at = excluded.updated_at
+                """,
+                (session_id, int(held), json.dumps(question, ensure_ascii=False) if question else None, utcnow()),
+            )
+
     # ------------------------------------------------------------ console log
     def append_console_line(self, session_id: str, stream: str, text: str) -> dict[str, Any]:
         now = utcnow()
@@ -570,3 +748,86 @@ class AppStore:
                 "UPDATE paired_devices SET revoked_at = ? WHERE device_id = ? AND revoked_at IS NULL", (utcnow(), device_id)
             )
         return cursor.rowcount > 0
+
+    # --------------------------------------------------------------- side chats
+    def _chat_view(self, row: sqlite3.Row) -> dict[str, Any]:
+        messages = self._connection.execute(
+            "SELECT role, content, created_at FROM side_chat_messages WHERE chat_id = ? ORDER BY id", (row["id"],)
+        ).fetchall()
+        return {
+            "id": row["id"],
+            "title": row["title"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+            "messages": [dict(message) for message in messages],
+        }
+
+    def list_side_chats(self, session_id: str) -> list[dict[str, Any]]:
+        """A session's side chats, the most recently used first."""
+
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT * FROM side_chats WHERE session_id = ? ORDER BY updated_at DESC, created_at DESC", (session_id,)
+            ).fetchall()
+            return [self._chat_view(row) for row in rows]
+
+    def get_side_chat(self, session_id: str, chat_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT * FROM side_chats WHERE id = ? AND session_id = ?", (chat_id, session_id)
+            ).fetchone()
+            return self._chat_view(row) if row else None
+
+    def answered_chat_id(self, session_id: str, client_id: str) -> str | None:
+        """The chat of a question already answered with this key, if there is one."""
+
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT chat_id FROM side_chat_messages WHERE session_id = ? AND client_id = ?", (session_id, client_id)
+            ).fetchone()
+        return row["chat_id"] if row else None
+
+    def delete_side_chat(self, session_id: str, chat_id: str) -> bool:
+        with self._lock:
+            cursor = self._connection.execute("DELETE FROM side_chats WHERE id = ? AND session_id = ?", (chat_id, session_id))
+        return bool(cursor.rowcount)
+
+    def save_side_chat_turn(self, session_id: str, chat_id: str | None, question: str, answer: str, client_id: str, model: str) -> str:
+        """Write a question and its answer in one transaction; return the chat's id.
+
+        Without ``chat_id`` a new chat is made, titled after the question.
+        """
+
+        now = utcnow()
+        with self.transaction():
+            connection = self._connection
+            if chat_id is None:
+                chat_id = uuid.uuid4().hex[:12]
+                title = (question.strip().splitlines() or ["Side chat"])[0][:60]
+                connection.execute(
+                    "INSERT INTO side_chats (id, session_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                    (chat_id, session_id, title, now, now),
+                )
+            else:
+                updated = connection.execute(
+                    "UPDATE side_chats SET updated_at = ? WHERE id = ? AND session_id = ?", (now, chat_id, session_id)
+                )
+                if not updated.rowcount:
+                    raise NotFound("This side chat was deleted.")
+            connection.executemany(
+                "INSERT INTO side_chat_messages (chat_id, session_id, role, content, client_id, model, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [
+                    (chat_id, session_id, "user", question, client_id, None, now),
+                    (chat_id, session_id, "assistant", answer, None, model, now),
+                ],
+            )
+        return chat_id
+
+    def recent_modeling_events(self, session_id: str, limit: int) -> list[sqlite3.Row]:
+        """Bound the context read even when the main session has a long history."""
+        with self._lock:
+            return self._connection.execute(
+                "SELECT kind, payload_json FROM modeling_events WHERE session_id = ? ORDER BY id DESC LIMIT ?",
+                (session_id, limit),
+            ).fetchall()

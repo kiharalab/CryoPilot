@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
@@ -122,25 +122,37 @@ def file_table(project_id: str, root: str, path: str) -> dict[str, Any]:
 
 
 @router.get("/api/projects/{project_id}/files/raw")
-def raw_file(project_id: str, root: str, path: str, download: bool = False, preview: bool = False) -> FileResponse:
+def raw_file(
+    project_id: str,
+    root: str,
+    path: str,
+    download: bool = False,
+    preview: bool = False,
+    options: volumes.VolumeQuery = Depends(),
+) -> FileResponse:
     project = _project_dirs(project_id)
     target = _existing_file(project, root, path)
     media_type = file_roots.guess_mime(target)
     headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache"}
     if not _inert(media_type):
         headers["Content-Security-Policy"] = SANDBOX_POLICY
-    served = target
-    # A binned copy of a large map for the viewer, as for CryoSPARC maps.
+    served, filename = target, target.name
+    # An overview or crop of a map for the viewer, as for CryoSPARC maps.
     if preview and not download and file_roots.file_category(target.name) == "volume" and not target.name.lower().endswith(".gz"):
         try:
-            served, stats = volumes.preview(target)
-        except (volumes.VolumeError, OSError, ValueError) as exc:
-            raise api_error(422, f"Could not read {target.name}: {exc}")
-        headers["X-Map-Stats"] = volumes.stats_header(stats)
+            volume = volumes.serve_query(target, options, target.name)
+        except volumes.VolumeError as exc:
+            raise api_error(422, str(exc))
+        headers.update(volume.headers)
+        served = volume.path
+        if volume.suffix:
+            filename = f"{target.stem}{volume.suffix}{volume.extension}"
+        if volume.extension.endswith(".gz"):
+            media_type = "application/octet-stream"
     return FileResponse(
         str(served),
         media_type=media_type,
-        filename=target.name,
+        filename=filename,
         content_disposition_type="attachment" if download else "inline",
         headers=headers,
     )

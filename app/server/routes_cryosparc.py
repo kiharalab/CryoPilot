@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse
 
 from . import cryosparc_bridge, cryosparc_jobs, volumes, workflow_graph
@@ -65,7 +65,10 @@ def get_workflow(session_id: str) -> dict[str, Any]:
 
 
 @router.get("/api/sessions/{session_id}/cryosparc/volume")
-def get_cryosparc_volume(session_id: str, job: str, name: str, preview: int = 1) -> FileResponse:
+def get_cryosparc_volume(
+    session_id: str, job: str, name: str, preview: int = 1, options: volumes.VolumeQuery = Depends()
+) -> FileResponse:
+    """A map for the viewer; ``preview`` (the default) sends an overview or crop as ``options`` ask."""
     session = _reconstruction_session(session_id)
     try:
         path, volume, _job, bound = cryosparc_jobs.volume_file(session, job, name)
@@ -75,13 +78,14 @@ def get_cryosparc_volume(session_id: str, job: str, name: str, preview: int = 1)
     headers = {"Cache-Control": "private, max-age=300"}
     if preview:
         try:
-            served, stats = volumes.preview(path)
-        except (volumes.VolumeError, OSError, ValueError) as exc:
-            raise api_error(422, f"Could not read {filename}: {exc}")
-        headers["X-Map-Stats"] = volumes.stats_header(stats)
-        if served != path:
-            filename = cryosparc_jobs.volume_filename(bound.project_uid, job, volume["name"], "_preview")
-        path = served
+            served = volumes.serve_query(path, options, filename)
+        except volumes.VolumeError as exc:
+            raise api_error(422, str(exc))
+        headers.update(served.headers)
+        if served.suffix:
+            stem = cryosparc_jobs.volume_filename(bound.project_uid, job, volume["name"], served.suffix)
+            filename = stem.removesuffix(".mrc") + served.extension
+        path = served.path
     return FileResponse(
         path,
         media_type="application/octet-stream",

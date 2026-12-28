@@ -1,6 +1,6 @@
 // Centre column: a slim header (title, state, panel toggles) over whatever
 // the current view is: the new-session screens or a conversation.
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { ExternalLink, FileText, FolderPlus, MoreHorizontal, PanelLeftOpen, PanelRight, Pencil, RotateCcw, SquareTerminal, Trash2 } from 'lucide-react'
 import { api } from '../lib/api'
 import { cx } from '../lib/cx'
@@ -10,13 +10,15 @@ import { Button, ConfirmDialog, EmptyState, IconButton, Menu, MenuContent, MenuI
 import { Home } from '../features/home/Home'
 import { NewReconstruction } from '../features/new/NewReconstruction'
 import { NewModeling } from '../features/new/NewModeling'
-import { SessionView } from '../features/chat/SessionView'
 import { CreateProjectDialog } from '../features/project/CreateProjectDialog'
 import { ReportDialog } from '../features/report/ReportDialog'
 import { UpdateBanner } from '../features/update/UpdateNotice'
 import { SESSION_ICONS } from './Sidebar'
 import { BrandMark } from './Brand'
 import { LiveMark } from '../features/mascot/Mascot'
+
+// Defer the transcript and its controls until someone opens a session.
+const SessionView = lazy(() => import('../features/chat/SessionView'))
 
 const VIEW_TITLES = {
   home: 'New session',
@@ -34,7 +36,11 @@ export function MainColumn() {
   if (!project) {
     body = projectLoading ? null : <NoProject hasProjects={projects.length > 0} />
   } else if (view.name === 'session') {
-    body = <SessionView key={view.sessionId} sessionId={view.sessionId} />
+    body = (
+      <Suspense fallback={<p className="p-4 text-sm text-muted" role="status">Opening conversation…</p>}>
+        <SessionView key={view.sessionId} sessionId={view.sessionId} />
+      </Suspense>
+    )
   } else if (view.name === 'new-reconstruction') {
     body = <NewReconstruction key={`recon-${project.id}`} />
   } else if (view.name === 'new-modeling') {

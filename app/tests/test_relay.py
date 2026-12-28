@@ -37,12 +37,14 @@ import base64
 import hashlib
 import json
 import os
+import ssl
 import stat
 import sys
 import threading
 import time
 from pathlib import Path
 
+import certifi
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -505,6 +507,19 @@ def test_tunnel_reaches_the_real_app_without_client_credentials(tmp_path):
     run(scenario())
 
 
+def test_phone_only_manages_its_own_notifications(tmp_path):
+    async def scenario():
+        h = Harness(tmp_path, app=app)
+        phone, channel = await h.paired()
+        path = "/api/notifications/devices/"
+        own, _, _ = await h.request(channel, method="DELETE", path=path + phone.device_id)
+        assert own["status"] == 200
+        other, _, _ = await h.request(channel, rid="r2", method="DELETE", path=path + "another-phone")
+        assert other["status"] == 403
+
+    run(scenario())
+
+
 def test_sse_streams_each_event_as_it_happens_and_cancel_ends_it(tmp_path):
     project = app_store.create_project(title="Relay events")
     session = app_store.create_session(project_id=project["id"], kind="modeling", title="Events")
@@ -861,6 +876,20 @@ def test_sse_disconnect_before_first_chunk_releases_subscription():
         assert not bus.has_subscribers(session_id)
 
     run(scenario())
+
+
+def test_secure_relay_trusts_bundled_roots_without_system_certificates(tmp_path, monkeypatch):
+    # The packaged OpenSSL may look for AlmaLinux's trust store on Ubuntu.
+    monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "missing.pem"))
+    monkeypatch.setenv("SSL_CERT_DIR", str(tmp_path))
+    monkeypatch.setattr(relay, "_RelayConnection", lambda url, **options: options)
+
+    context = relay._connect("wss://relay.cryopilot.org", {})["ssl"]
+    assert context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED
+    bundled = ssl.create_default_context(cafile=certifi.where())
+    assert set(bundled.get_ca_certs(binary_form=True)) <= set(context.get_ca_certs(binary_form=True))
+    assert relay._connect("ws://localhost:8080", {}).get("ssl") is None
+    assert "certificate" in relay._connection_error(ssl.SSLCertVerificationError())
 
 
 def test_relay_does_not_forward_secrets_on_redirect():

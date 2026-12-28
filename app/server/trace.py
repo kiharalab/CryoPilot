@@ -248,13 +248,17 @@ class HarnessTraceReader:
             )
         return sessions
 
-    def items(self, session_id: str, after: int = 0, limit: int = 5000) -> list[dict[str, Any]]:
+    def items(self, session_id: str, after: int = 0, limit: int = 5000, *, newest: bool = False) -> list[dict[str, Any]]:
+        """Read a page from either end, always returning it in conversation order."""
+        order = "DESC" if newest else "ASC"
         with self._connect() as connection:
             rows = connection.execute(
                 "SELECT id, sequence, origin, payload_json, created_at FROM conversation_items "
-                "WHERE session_id = ? AND id > ? ORDER BY sequence LIMIT ?",
+                f"WHERE session_id = ? AND id > ? ORDER BY sequence {order} LIMIT ?",
                 (session_id, after, limit),
             ).fetchall()
+        if newest:
+            rows.reverse()
         nodes = []
         for row in rows:
             payload = _loads(row["payload_json"])

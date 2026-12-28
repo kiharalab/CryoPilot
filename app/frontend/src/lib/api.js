@@ -151,8 +151,27 @@ export const api = {
   deleteSession: (id) => request(`/api/sessions/${enc(id)}`, { method: 'DELETE' }),
   startSession: (id) => request(`/api/sessions/${enc(id)}/start`, { method: 'POST' }),
   // Modeling sessions also accept attachments with a follow-up message.
-  sendMessage: (id, content, attachments = []) =>
-    request(`/api/sessions/${enc(id)}/messages`, { method: 'POST', body: { content, attachments } }),
+  // mode: 'send' (start a turn), 'queue' (run after the current turn) or 'steer' (reach the running turn
+  // at its next step). clientId makes a retry safe: the server records one message per id.
+  // questionId answers the agent's pending question. Returns the session.
+  sendMessage: (id, content, attachments = [], { mode = 'send', clientId, questionId } = {}) =>
+    request(`/api/sessions/${enc(id)}/messages`, {
+      method: 'POST',
+      body: { content, attachments, mode, ...(clientId ? { client_id: clientId } : {}), ...(questionId ? { question_id: questionId } : {}) },
+    }),
+  // Messages waiting for the agent and its open question:
+  //   {queue:[{id, content, mode:'queue'|'steer', state, client_id}], held, question:null|{id, prompt, options:[string]}}
+  // held: the queue waits (after a stop, or for an answer) until resumed. The queue calls below return this too.
+  inbox: (id) => request(`/api/sessions/${enc(id)}/inbox`),
+  cancelQueued: (id, itemId) => request(`/api/sessions/${enc(id)}/queue/${enc(itemId)}`, { method: 'DELETE' }),
+  resumeQueue: (id) => request(`/api/sessions/${enc(id)}/queue/resume`, { method: 'POST' }),
+  steerQueued: (id, itemId) => request(`/api/sessions/${enc(id)}/queue/${enc(itemId)}/steer`, { method: 'POST' }),
+  // Side chats: questions about the session answered by the model without touching the agent.
+  //   {chats:[{id, title, messages:[{role:'user'|'assistant', content}]}]}
+  sideChats: (id) => request(`/api/sessions/${enc(id)}/side-chats`),
+  // body: {content, client_id, chat_id?}; no chat_id starts a new chat. Answers with that chat once the model replied.
+  askSideChat: (id, body) => request(`/api/sessions/${enc(id)}/side-chats`, { method: 'POST', body }),
+  deleteSideChat: (id, chatId) => request(`/api/sessions/${enc(id)}/side-chats/${enc(chatId)}`, { method: 'DELETE' }),
   interrupt: (id) => request(`/api/sessions/${enc(id)}/interrupt`, { method: 'POST' }),
   stopSession: (id) => request(`/api/sessions/${enc(id)}/stop`, { method: 'POST' }),
   trace: (id, after = 0) => request(`/api/sessions/${enc(id)}/trace?after=${after}`),

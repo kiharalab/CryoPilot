@@ -24,6 +24,7 @@ from .config import (
     ensure_directories,
 )
 from .credentials import Credentials
+from .delivery import Deliveries
 from .events import EventBus
 from .processes import TURN_STATES, ProcessManager
 from .store import AppStore, NotFound
@@ -448,6 +449,14 @@ def on_driver_event(session_id: str, event: dict[str, Any]) -> None:
         store.update_session(session_id, **updates)
         bus.publish(session_id, {"type": "status", "state": state, "detail": detail, "running": state not in {"stopped", "error"}})
         _alert_on_status(session_id, state, detail)
+        if state == "running":
+            deliveries.turn_started(session_id)
+        elif state == "idle":
+            # A driver that started or resumed waits for a message: drain the queue.
+            deliveries.idle(session_id)
+        elif state in {"stopped", "error"}:
+            # A failed turn or a driver that ended: queued messages wait for the user.
+            deliveries.hold(session_id)
         return
     if name == "usage":
         _record_usage(session, event)
@@ -464,10 +473,20 @@ def on_driver_event(session_id: str, event: dict[str, Any]) -> None:
         bus.publish(session_id, {"type": "session", "session": session_runtime_view(store.get_session(session_id))})
         return
     if name == "turn_end":
-        bus.publish(session_id, {"type": "turn_end", "outcome": event.get("outcome")})
-        _alert_on_turn_end(session_id, event.get("outcome"))
+        outcome = event.get("outcome")
+        bus.publish(session_id, {"type": "turn_end", "outcome": outcome})
+        # After the turn_end, so a client sees the next queued turn start after it.
+        question = deliveries.turn_ended(session_id, outcome, event.get("question"))
+        _alert_on_turn_end(session_id, outcome, question)
         return
     if name == "user_turn_accepted":
+        deliveries.accepted(session_id, event.get("delivery_id"))
+        return
+    if name == "steer_accepted":
+        deliveries.steer_accepted(session_id, event.get("delivery_id"))
+        return
+    if name == "exited":
+        deliveries.exited(session_id, list(event.get("deliveries") or []))
         return
     if name == "app_request" and session["kind"] == "modeling":
         # A panel function of the modeling agent waits for the answer; a snapshot can take seconds.
@@ -579,10 +598,14 @@ def _alert_on_status(session_id: str, state: str, detail: str) -> None:
         _queue_alert(session_id, "failed", detail=detail, duration=time.time() - started if started else None)
 
 
-def _alert_on_turn_end(session_id: str, outcome: Any) -> None:
+def _alert_on_turn_end(session_id: str, outcome: Any, question: dict[str, Any] | None = None) -> None:
     started = _turn_started.pop(session_id, None)
-    if outcome == "completed":
-        _queue_alert(session_id, None, duration=time.time() - started if started else None)
+    duration = time.time() - started if started else None
+    if question:
+        # The agent asked explicitly, so no guessing from its last paragraph.
+        _queue_alert(session_id, "question", detail=question["prompt"], duration=duration)
+    elif outcome == "completed":
+        _queue_alert(session_id, None, duration=duration)
 
 
 def on_driver_log(session_id: str, stream: str, text: str) -> None:
@@ -591,3 +614,20 @@ def on_driver_log(session_id: str, stream: str, text: str) -> None:
 
 
 processes = ProcessManager(on_event=on_driver_event, on_log=on_driver_log)
+
+
+def _queue_blocked(session_id: str) -> str | None:
+    """Why a queued message may not start a turn by itself now, or None."""
+
+    try:
+        usage = usage_view(store.get_session(session_id))
+    except NotFound:
+        return "The session was deleted."
+    if usage["over_limit"]:
+        return f"The session reached its ${usage['limit_usd']:.2f} spending limit."
+    return None
+
+
+deliveries = Deliveries(store, bus, processes, blocked=_queue_blocked, log=lambda sid, text: on_driver_log(sid, "queue", text))
+# Messages that were on their way when the server last stopped wait for their user.
+deliveries.settle_after_restart()

@@ -17,6 +17,7 @@ import { useMascot } from '../mascot/mood'
 import { Notice, OutboxMessage } from './messages'
 import { PausedCard } from './SpendingControl'
 import { Transcript } from './Transcript'
+import { useInbox } from './useInbox'
 import { SetupNotice } from '../new/SetupNotice'
 import { buildModelingBlocks, buildReconstructionBlocks, pendingStep, splitInputs, stabilize } from './transcriptModel'
 
@@ -35,7 +36,7 @@ const VIEW_ONLY_TEXT =
 /** Harness statuses of a reconstruction whose last turn did not finish ('completed' waits for a message). */
 const UNFINISHED = new Set(['initializing', 'running', 'interrupted', 'error'])
 
-export function SessionView({ sessionId }) {
+export default function SessionView({ sessionId }) {
   const stored = useCurrentSession()
   const [fetched, setFetched] = useState(null)
   const [missing, setMissing] = useState(null)
@@ -160,6 +161,9 @@ function Conversation({ session }) {
   const { state, running, detail } = stream.status
   const active = running && isActiveState(state)
   const paused = running && state === 'paused'
+  // Queued messages and the agent's open question; refetched when the feed says
+  // they changed and when a turn starts or ends.
+  const { inbox, refresh: refreshInbox } = useInbox(session.id, stream.inboxVersion, active || paused)
 
   // A reconstruction whose agent process went away mid-turn (a server restart,
   // a crash, or a restart for new credentials) finishes that turn when it
@@ -415,6 +419,9 @@ function Conversation({ session }) {
                   resumable={resumable && !active}
                   stopping={stopping}
                   userCount={built.userCount}
+                  inbox={inbox}
+                  onInboxChange={refreshInbox}
+                  sideChatsVersion={stream.sideChatsVersion}
                   onSent={onSent}
                   onStop={onStop}
                 />

@@ -1,6 +1,6 @@
 // The message box at the bottom of every conversation and on the new-session
 // screens. Enter sends, Shift+Enter adds a line. While the agent works the
-// send button becomes a stop button.
+// send button becomes a stop button, or sits next to it with sendWhileRunning.
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
 import { ArrowUp, Square, X } from 'lucide-react'
 import { cx } from '../lib/cx'
@@ -12,6 +12,8 @@ import { Tip } from './ui'
  *   onSubmit()                     Enter or the send button; not called when canSubmit is false
  *   canSubmit                      defaults to value.trim() !== ''
  *   running, onStop()              show the stop button instead of send
+ *   sendWhileRunning               keep sending enabled while running, with stop beside send
+ *   sendLabel                      accessible name of the send button (default 'Send')
  *   busy                           sending in progress (spinner state, input still editable)
  *   attachments=[{key, label, icon?, title?}], onRemoveAttachment(key)
  *   toolbarLeft, toolbarRight      nodes in the bottom row (attach menu, model picker, ...)
@@ -26,6 +28,8 @@ export const Composer = forwardRef(function Composer(
     canSubmit,
     running = false,
     onStop,
+    sendWhileRunning = false,
+    sendLabel = 'Send',
     busy = false,
     attachments = [],
     onRemoveAttachment,
@@ -44,7 +48,7 @@ export const Composer = forwardRef(function Composer(
 ) {
   const textareaRef = useRef(null)
   useImperativeHandle(ref, () => ({ focus: () => textareaRef.current?.focus() }), [])
-  const submittable = (canSubmit ?? Boolean(value?.trim())) && !busy && !disabled && !running
+  const submittable = (canSubmit ?? Boolean(value?.trim())) && !busy && !disabled && (!running || sendWhileRunning)
 
   useEffect(() => {
     const element = textareaRef.current
@@ -128,15 +132,20 @@ export const Composer = forwardRef(function Composer(
                 type="button"
                 aria-label="Stop the agent"
                 onClick={onStop}
-                className="ml-1 flex h-8 w-8 items-center justify-center rounded-full bg-fg text-canvas transition-opacity hover:opacity-85"
+                className={cx(
+                  'ml-1 flex h-8 w-8 items-center justify-center rounded-full transition-opacity hover:opacity-85',
+                  sendWhileRunning ? 'bg-subtle text-fg' : 'bg-fg text-canvas',
+                )}
               >
                 <Square size={11} fill="currentColor" strokeWidth={0} />
               </button>
             </Tip>
-          ) : (
+          ) : null}
+          {!running || sendWhileRunning ? (
             <button
               type="button"
-              aria-label="Send"
+              aria-label={sendLabel}
+              title={running ? sendLabel : undefined}
               onClick={submit}
               disabled={!submittable}
               className={cx(
@@ -146,7 +155,7 @@ export const Composer = forwardRef(function Composer(
             >
               <ArrowUp size={16} strokeWidth={2.25} className={busy ? 'animate-pulse' : ''} />
             </button>
-          )}
+          ) : null}
         </div>
       </div>
       {footer ? <div className="mt-2 px-1 text-center text-xs text-faint">{footer}</div> : null}

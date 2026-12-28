@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import threading
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -113,21 +112,20 @@ def health() -> dict[str, Any]:
 
 
 # ----------------------------------------------------------------- updates
-_restart_lock = threading.Lock()
 _agent_requests = 0
 
 
 def agent_request():
     """Protect a start or send until the driver takes over, including a cold start."""
     global _agent_requests
-    with _restart_lock:
+    with updates.restart_lock:
         if updates.restart_requested:
             raise api_error(409, "CryoPilot is restarting. Try again when it comes back.")
         _agent_requests += 1
     try:
         yield
     finally:
-        with _restart_lock:
+        with updates.restart_lock:
             _agent_requests -= 1
 
 
@@ -176,7 +174,7 @@ def install_update() -> dict[str, Any]:
 @router.post("/api/update/restart")
 def restart_for_update() -> dict[str, Any]:
     # Once restart() succeeds, no new message may slip in before shutdown.
-    with _restart_lock:
+    with updates.restart_lock:
         view = _update_view()
         if view["restart_blocker"]:
             raise api_error(409, view["restart_blocker"])

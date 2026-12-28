@@ -2,7 +2,9 @@
 
 **CryoPilot** uses two language model agents for single-particle cryo-EM. One reconstructs a density map from movies, micrographs or particles in CryoSPARC. The other builds, refines and validates an atomic model against the map.
 
-[Linux x86_64 download](https://cryopilot.vercel.app) · [Web app](app/README.md) · [Modeling guide](modeling_agent/README.md) · [Issues](https://github.com/kiharalab/CryoPilot/issues)
+[Linux x86_64 download](https://cryopilot.vercel.app) · [iPhone app](https://apps.apple.com/app/id6852383767) · [Web app](app/README.md) · [Modeling guide](modeling_agent/README.md) · [Issues](https://github.com/kiharalab/CryoPilot/issues)
+
+To pair your iPhone, open **Settings → iPhone** on your computer, enable iPhone access and scan the QR code in the CryoPilot app. Keep CryoPilot running on the computer while you use the app.
 
 ## System requirements
 

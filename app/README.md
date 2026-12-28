@@ -150,6 +150,27 @@ them. It cannot queue, change or delete jobs outside its own workspace. Earlier 
 project in the harness session database pass their last notes to it. This is the same as
 `harness.py --from-project` in the terminal. The **Maps** tab shows the new workspace's jobs only.
 
+### Following up while an agent works
+
+Use **Steer** for an instruction that changes the current task. The agent reads it at a
+safe point between steps. It won't cancel a command or external job already in progress.
+If the turn ends first, the instruction becomes a follow-up. Use **Queue** to start a
+separate turn after the current one finishes.
+On iPhone, tap the queue button to queue your message, or touch and hold it to choose **Steer now**.
+
+The server saves pending messages with the session. You can review them from either
+device, remove a waiting message, or promote it to a steer. After a stop, failure, or
+server restart, check the remaining messages before resuming the queue.
+
+When the agent asks a structured question, choose an option or type your own answer.
+The question stays open across devices until answered. A queued instruction cannot
+answer it, and a late response from another device cannot answer a different question.
+
+Open a **Side chat** to ask about the session without giving the main agent instructions.
+It uses recent conversation context and the session's model. It cannot run tools.
+Its replies stay separate unless you add one to the main draft and send it. Hosted
+side chat requests count toward the session's spending limit.
+
 ### Cost and spending limit
 
 Each driver reports the tokens of every model response as a `usage` event (`harness.on_model_usage` in
@@ -167,9 +188,17 @@ CryoSPARC job under way finishes first and the agent keeps all of its state. Rai
 
 ### Alerts
 
+On iPhone, open **Settings → Notifications** to choose which run alerts to receive.
+When the app is open, it can receive alerts through the paired connection. Background
+alerts require Apple push notifications on the relay and a signed app with the Push
+Notifications capability. Push alerts contain a generic message and routing IDs.
+Session names, file paths and conversation text stay out of the push payload.
+Tap a notification to open its session.
+
 **Settings → Alerts** sends an alert to a webhook or by email (`app/server/alerts.py`) when a run
-finishes, asks a question, fails, or pauses at its limit. Whether a finished turn is a question is
-read from the last paragraph of the agent's final message. A finished turn under 2 minutes does not
+finishes, asks a question, fails, or pauses at its limit. Structured questions trigger a
+question alert. For ordinary replies, the last paragraph still helps identify questions.
+A finished turn under 2 minutes does not
 alert; a stop from the app never does. Alerts are sent on their own thread with two retries, and a
 failure goes to the session's **Agent output** log. The webhook address and the mail password are
 secrets like the API keys: never sent to the browser or the agents. An alert links to
@@ -273,7 +302,7 @@ session database. It is outside the agent, which never sees it. The code is in
 
 | What | Path |
 | --- | --- |
-| App state (projects, sessions, modeling events, logs, usage, settings) | `~/.cryopilot/app/app.sqlite3` |
+| App state (projects, sessions, queues, questions, side chats, modeling events, logs, usage, settings) | `~/.cryopilot/app/app.sqlite3` |
 | Remembered passwords (only when turned on) | `~/.cryopilot/app/credentials.json` |
 | Uploads and reconstruction run folders | `~/.cryopilot/app/projects/<slug>/` |
 | Map previews, downloaded maps, CryoSPARC images | `~/.cryopilot/app/cache/` |
@@ -283,6 +312,11 @@ session database. It is outside the agent, which never sees it. The code is in
 
 Set `CRYOPILOT_APP_HOME` to move the app state, and `CRYOPILOT_SESSION_DB` to point at a different
 harness database.
+
+CryoPilot 0.7.0 upgrades each harness database to schema version 3 when it opens it.
+This preserves existing sessions and records which messages reached the agent.
+Older releases cannot open version 3. If you might need to downgrade, stop the
+app and CLI and back up the databases together before upgrading.
 
 ## Code
 

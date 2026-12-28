@@ -135,7 +135,7 @@ class RecursiveSessionStoreTests(unittest.TestCase):
     def test_schema_defaults_and_recursive_items_are_isolated_and_append_only(self):
         session_id = self.create_session()
         self.assertEqual(
-            self.store.connection.execute("PRAGMA user_version").fetchone()[0], 2
+            self.store.connection.execute("PRAGMA user_version").fetchone()[0], 3
         )
         self.assertEqual(
             self.store.get_session(session_id).recursion_config,
@@ -475,7 +475,7 @@ class RecursiveSessionStoreTests(unittest.TestCase):
         self.store = SessionStore(self.database_path)
 
         self.assertEqual(
-            self.store.connection.execute("PRAGMA user_version").fetchone()[0], 2
+            self.store.connection.execute("PRAGMA user_version").fetchone()[0], 3
         )
         self.assertEqual(
             self.store.get_session("legacy").recursion_config,

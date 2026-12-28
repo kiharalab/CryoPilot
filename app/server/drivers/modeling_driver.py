@@ -17,7 +17,7 @@ environment; the driver moves them out of ``os.environ`` before agent code runs.
 Stop (SIGINT):
     During a turn it stops the turn. A Stop that arrives while no turn runs
     (while the driver starts, or between turns) is held until the next message
-    is taken from the queue. That message is answered with
+    is taken from the queue. That message is saved, then answered with
     ``user_turn_accepted`` and ``turn_end`` "interrupted", without running, if
     it was received before the driver was ready, before the Stop, or at most
     STOP_GRACE_SECONDS after the Stop. Otherwise it runs. Either way the held
@@ -63,12 +63,17 @@ if "__compiled__" not in globals():
     sys.path.insert(0, str(REPO_ROOT / "reconstruction_agent"))
     sys.path.insert(0, str(MODELING_ROOT))
 
-from protocol import AppRequestError, AppRequests, CommandReader, Emitter, RunGate, redirect_stdout_to_stderr  # noqa: E402
+from protocol import (  # noqa: E402
+    AppRequestError, AppRequests, CommandReader, Emitter, RunGate, SteerInbox, redirect_stdout_to_stderr,
+)
 
 emitter = Emitter()
 app_requests = AppRequests(emitter)
+# Steers for the running turn; open only while a turn runs (see protocol.py).
+steers = SteerInbox()
 redirect_stdout_to_stderr()
 
+import agent_question  # noqa: E402
 import llm_client  # noqa: E402
 import modeling_harness  # noqa: E402
 import process_group  # noqa: E402
@@ -190,12 +195,25 @@ def open_resumed(args, store: SessionStore, gate: RunGate):
     return build_harness(client, session.model, store, session.id, root, workspace, secrets, gate)
 
 
+def knows_questions(store, session_id) -> bool:
+    """Whether the saved conversation already explains the question convention."""
+
+    return any(isinstance(message, dict) and message.get("role") == "developer"
+               and agent_question.LANGUAGE in str(message.get("content"))
+               for message in store.load_snapshot(session_id).active_messages)
+
+
 def build_harness(client, model, store, session_id, root, workspace, secrets, gate):
+    import prompts
+
     if getattr(client, "provider", None) == "ollama":
         client.on_progress = emitter.local_speed
     SECRET_VALUES.extend(value for value in secrets.values() if value)
     status("initializing", "Preparing the modeling functions")
-    return modeling_harness.ModelingHarness(
+    # A new session learns the question convention in its instructions; an
+    # older one, from the note added when it resumes.
+    resume_instructions = "" if knows_questions(store, session_id) else agent_question.INSTRUCTIONS
+    harness = modeling_harness.ModelingHarness(
         client=client,
         model=model,
         store=store,
@@ -206,7 +224,12 @@ def build_harness(client, model, store, session_id, root, workspace, secrets, ga
         before_model_request=gate.hold,
         secrets=secrets,
         app_requests=ask_app,
+        instructions=f"{prompts.SYSTEM_PROMPT.rstrip()}\n\n{agent_question.INSTRUCTIONS}",
+        resume_instructions=resume_instructions,
     )
+    harness.steer_source = steers.take
+    harness.steer_accepted = lambda delivery_id: emitter.emit("steer_accepted", delivery_id=delivery_id)
+    return harness
 
 
 def ask_app(kind: str, payload: dict, timeout: float) -> dict:
@@ -249,28 +272,33 @@ def turn_limit_message(limit) -> str:
     )
 
 
-def run_turn(harness, content: str) -> None:
-    """One user message. Stop (SIGINT) reaches the harness only while it runs."""
+def run_turn(harness) -> None:
+    """Run the message saved by ``accept_message``. Stop (SIGINT) reaches the harness only while it runs."""
 
     status("running", "Agent is working")
     result = None
     _turn["running"] = True
-    signal.signal(signal.SIGINT, signal.default_int_handler)
     try:
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+        steers.open()
         if _held_stop["at"] is not None:  # a Stop between the check and the handler switch
             _held_stop["at"] = None
             raise KeyboardInterrupt
-        result = harness.run_turn(content)
+        result = harness.run_turn()
     except KeyboardInterrupt:
         pass  # a Stop that landed just before or after the harness ran
     except Exception as exc:
         log(traceback.format_exc())
         result = modeling_harness.TurnResult("error", f"{type(exc).__name__}: {exc}")
     finally:
+        # Closed before turn_end: a steer the turn did not take is dropped,
+        # and the server sends it again as a message.
+        steers.close()
         signal.signal(signal.SIGINT, _hold_stop)
         _turn["running"] = False
     if result is None:
-        result = modeling_harness.TurnResult("interrupted", "Stopped by the user.")
+        result = harness.discard_turn() if harness.turn_pending else modeling_harness.TurnResult(
+            "interrupted", "Stopped by the user.")
     finish_turn(result)
 
 
@@ -285,7 +313,34 @@ def finish_turn(result) -> None:
             fail(turn_limit_message(getattr(error, "limit", None) or "the maximum"))
         else:
             fail(modeling_harness.truncate_middle(result.text, ERROR_LIMIT))
-    emitter.emit("turn_end", outcome=result.outcome)
+    question = agent_question.parse_question(result.text) if result.outcome == "completed" else None
+    emitter.emit("turn_end", outcome=result.outcome, **({"question": question} if question else {}))
+
+
+def accept_message(harness, command: dict, content: str) -> bool:
+    """Save a user message, then acknowledge it. False when no turn should run."""
+
+    delivery_id = str(command.get("delivery_id") or "").strip() or None
+    accepted = {"delivery_id": delivery_id} if delivery_id else {}
+    saved = harness.store.delivery_item_id(harness.session_id, delivery_id) if delivery_id else None
+    if saved is not None:
+        # A previous process may have died after saving the user item but
+        # before acknowledging it. Never replay an answer, tool or steer.
+        if harness.resume_unanswered_turn(saved):
+            emitter.emit("user_turn_accepted", **accepted)
+            return True
+        emitter.emit("user_turn_accepted", **accepted, duplicate=True)
+        status("idle", "Waiting for your next message")
+        emitter.emit("turn_end", outcome="completed", duplicate=True)
+        return False
+    try:
+        harness.accept_turn(content, delivery_id)
+    except Exception as exc:
+        # No turn began. Exit without an acknowledgement so the app puts
+        # the original delivery back in the queue and can retry it safely.
+        raise StartError(f"The message could not be saved: {type(exc).__name__}: {exc}") from exc
+    emitter.emit("user_turn_accepted", **accepted)
+    return True
 
 
 def stopped_before_start(command: dict) -> bool:
@@ -311,13 +366,12 @@ def command_loop(harness, reader: CommandReader) -> None:
         if command.get("op") != "message":
             continue
         content = str(command.get("content") or "").strip()
-        if not content:
+        if not content or not accept_message(harness, command, content):
             continue
-        emitter.emit("user_turn_accepted")
         if stopped_before_start(command):
-            finish_turn(modeling_harness.TurnResult("interrupted", "Stopped by the user."))
+            finish_turn(harness.discard_turn())
             continue
-        run_turn(harness, content)
+        run_turn(harness)
     log("Driver ending on SIGTERM.")
 
 
@@ -329,7 +383,7 @@ def main(argv=None) -> int:
         fail("Either --workspace (a new session) or --resume is required.")
         return 2
     gate = RunGate(status)
-    reader = CommandReader(gate, stamp=True, replies=app_requests)
+    reader = CommandReader(gate, stamp=True, replies=app_requests, steers=steers)
     store = None
     harness = None
     try:

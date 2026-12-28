@@ -294,6 +294,19 @@ class AlertSender:
         self._queue: queue.Queue[tuple[Callable[[], Alert | None], Callable[[str], None] | None]] = queue.Queue()
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
+        self._listeners: list[Callable[[Alert], None]] = []
+
+    def add_listener(self, listener: Callable[[Alert], None]) -> None:
+        """Hand every alert to `listener` too, such as iPhone notifications (notifications.py).
+
+        A listener gets each alert a run raises, before the webhook and email
+        and whatever their switches in Settings say: it keeps its own
+        preferences. It runs on the sending thread, so it must not block for long.
+        """
+
+        with self._lock:
+            if listener not in self._listeners:
+                self._listeners.append(listener)
 
     def enqueue(self, build: Callable[[], Alert | None], on_failure: Callable[[str], None] | None = None) -> None:
         """`build` runs on the sending thread and returns the alert, or None for no alert."""
@@ -335,10 +348,18 @@ class AlertSender:
     def _deliver(self, build: Callable[[], Alert | None], on_failure: Callable[[str], None] | None) -> None:
         settings = self._settings()
         channels = self._channels(settings)
-        if not channels:
+        listeners = list(self._listeners)
+        if not channels and not listeners:
             return
         alert = build()
-        if alert is None or not enabled_events(settings).get(alert.event):
+        if alert is None:
+            return
+        for listener in listeners:
+            try:
+                listener(alert)
+            except Exception:  # one listener must not stop the others or the channels
+                log.exception("An alert listener failed")
+        if not channels or not enabled_events(settings).get(alert.event):
             return
         subject, text = render(alert, settings)
         for name, send in channels:

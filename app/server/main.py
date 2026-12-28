@@ -19,6 +19,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
 from . import attachments, auth, files as file_roots, guides, modeling_toolchain
+from . import routes_notifications, routes_side_chats
 from . import routes_cryosparc, routes_daq, routes_files, routes_ollama, routes_relay, routes_report, routes_setup, routes_terminal, routes_workbench
 from .config import FRONTEND_DIST
 from .manifests import ManifestError, build_agent_config, build_manifest, compose_modeling_request, ollama_client, provider_for_model
@@ -30,6 +31,7 @@ from .state import (
     bus,
     cryosparc_settings,
     defaults,
+    deliveries,
     driver_env,
     experimental_settings,
     local_model,
@@ -46,7 +48,9 @@ from .state import (
     shutting_down,
     store,
     trace_reader,
+    usage_view,
 )
+from .delivery import MODES, DeliveryError
 from .store import AppStoreError, NotFound
 from .trace import TraceError
 
@@ -76,6 +80,8 @@ app.include_router(routes_workbench.router)
 app.include_router(routes_terminal.router)
 app.include_router(routes_report.router)
 app.include_router(routes_relay.router)
+app.include_router(routes_notifications.router)
+app.include_router(routes_side_chats.router)
 # Phones reach the app through the relay; their requests run against this app.
 routes_relay.manager.attach(app)
 
@@ -335,7 +341,7 @@ async def create_modeling_session(project_id: str, request: Request) -> dict[str
             },
             status="starting",
         )
-        try:
+        def start_driver() -> None:
             processes.start_modeling(
                 session["id"],
                 workspace_relative=workspace_relative,
@@ -344,7 +350,10 @@ async def create_modeling_session(project_id: str, request: Request) -> dict[str
                 max_turns=max_turns,
                 env=driver_env("modeling", provider=provider),
             )
-            _send_modeling_message(session["id"], request_text)
+
+        try:
+            # The first message is recorded before the driver starts (delivery.py).
+            deliveries.post(session, request_text, ensure=start_driver)
         except Exception as exc:
             _start_failed(session["id"], exc)
             raise api_error(500, f"Could not start the modeling agent: {exc}")
@@ -386,20 +395,6 @@ def delete_session(session_id: str) -> dict[str, Any]:
     store.delete_session(session["id"])
     bus.publish(session_id, {"type": "deleted"})
     return {"ok": True}
-
-
-def _send_modeling_message(session_id: str, content: str) -> None:
-    """Store the user's message and send it to the driver. A message that does
-    not reach the driver is removed again, so a retry does not show it twice."""
-
-    record = store.append_modeling_event(session_id, "user", {"text": content})
-    bus.publish(session_id, {"type": "event", "event": record})
-    try:
-        processes.send_message(session_id, content, event_id=record["id"])
-    except Exception:
-        if store.delete_modeling_event(session_id, record["id"]):
-            bus.publish(session_id, {"type": "event_removed", "event_id": record["id"]})
-        raise
 
 
 def _start_failed(session_id: str, exc: Exception) -> None:
@@ -535,14 +530,51 @@ def start_session(session_id: str) -> dict[str, Any]:
     return session_runtime_view(store.get_session(session_id))
 
 
+def _ensure_process(session: dict[str, Any]) -> None:
+    if session["kind"] == "reconstruction":
+        _ensure_reconstruction_process(session)
+    else:
+        _ensure_modeling_process(session)
+
+
+def _delivery_call(action):
+    """Run a queue action; its refusals become API errors and a failed send a 500."""
+
+    try:
+        return action()
+    except DeliveryError as exc:
+        raise api_error(exc.status, exc.message, **exc.extra)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise api_error(500, f"Could not send the message: {exc}")
+
+
 @app.post("/api/sessions/{session_id}/messages", dependencies=_dispatch)
 async def post_message(session_id: str, request: Request) -> dict[str, Any]:
+    """Body: content (+ attachments for modeling), and optionally mode
+    ('send', 'queue' or 'steer'; see delivery.py), client_id (a retry with the
+    same id records the message once) and question_id (the question answered)."""
+
     session = require_session(session_id)
     require_not_view_only(session)
     body = await request.json()
-    require_within_limit(session)
-    if processes.in_turn(session_id):
+    mode = str(body.get("mode") or "send")
+    client_id = str(body.get("client_id") or "").strip() or None
+    question_id = str(body.get("question_id") or "").strip() or None
+    if client_id and len(client_id) > 200:
+        raise api_error(422, "client_id must be at most 200 characters.")
+    if mode not in MODES or (question_id and mode != "send"):
+        raise api_error(422, "Use send, queue or steer. Answers must use send.")
+    if deliveries.find(session_id, client_id) is not None:
+        # A retry of a message already recorded: nothing is staged or sent again.
+        return session_runtime_view(store.get_session(session_id))
+    # Past the spending limit a queued or steering message still waits, held.
+    if mode == "send":
+        require_within_limit(session)
+    if mode == "send" and deliveries.busy(session_id):
         raise api_error(409, "The agent is still working. Wait for it to finish or stop it first.")
+    _delivery_call(lambda: deliveries.check_answer(session_id, question_id))
     try:
         if session["kind"] == "modeling":
             project = store.get_project(session["project_id"])
@@ -556,23 +588,48 @@ async def post_message(session_id: str, request: Request) -> dict[str, Any]:
         raise api_error(400, "Message is empty")
 
     def send() -> dict[str, Any]:
-        # Starting a driver forks a process; keep it off the event loop.
-        try:
-            if session["kind"] == "reconstruction":
-                _ensure_reconstruction_process(session)
-                processes.send_message(session_id, content)
-            else:
-                _ensure_modeling_process(session)
-                _send_modeling_message(session_id, content)
-        except HTTPException:
-            raise
-        except Exception as exc:
-            raise api_error(500, f"Could not send the message: {exc}")
-        store.update_session(session_id, status="running")
-        bus.publish(session_id, {"type": "status", "state": "running", "detail": "Message sent", "running": True})
+        # Staging attachments can take time. Recheck the spending limit
+        # before starting work, or hold the follow-up if the limit changed.
+        current = require_session(session_id)
+        if mode == "send":
+            require_within_limit(current)
+        _delivery_call(lambda: deliveries.post(
+            current, content, mode=mode, client_id=client_id, question_id=question_id,
+            ensure=lambda: _ensure_process(current), hold=mode != "send" and usage_view(current)["over_limit"],
+        ))
         return session_runtime_view(store.get_session(session_id))
 
     return await run_in_threadpool(send)
+
+
+@app.get("/api/sessions/{session_id}/inbox")
+def get_inbox(session_id: str) -> dict[str, Any]:
+    """{queue: [{id, content, mode, state, client_id}], held, question: null | {id, prompt, options}}"""
+
+    require_session(session_id)
+    return deliveries.inbox(session_id)
+
+
+@app.delete("/api/sessions/{session_id}/queue/{item_id}")
+def cancel_queued(session_id: str, item_id: str) -> dict[str, Any]:
+    require_session(session_id)
+    return _delivery_call(lambda: deliveries.cancel(session_id, item_id))
+
+
+@app.post("/api/sessions/{session_id}/queue/resume", dependencies=_dispatch)
+def resume_queue(session_id: str) -> dict[str, Any]:
+    session = require_session(session_id)
+    require_not_view_only(session)
+    require_within_limit(session)
+    return _delivery_call(lambda: deliveries.resume(session, lambda: _ensure_process(session)))
+
+
+@app.post("/api/sessions/{session_id}/queue/{item_id}/steer", dependencies=_dispatch)
+def steer_queued(session_id: str, item_id: str) -> dict[str, Any]:
+    session = require_session(session_id)
+    require_not_view_only(session)
+    require_within_limit(session)
+    return _delivery_call(lambda: deliveries.steer_item(session, item_id, lambda: _ensure_process(session)))
 
 
 @app.post("/api/sessions/{session_id}/interrupt")
@@ -585,7 +642,9 @@ def interrupt_session(session_id: str) -> dict[str, Any]:
 @app.post("/api/sessions/{session_id}/stop")
 def stop_session(session_id: str) -> dict[str, Any]:
     require_session(session_id)
-    processes.stop(session_id)
+    # Nothing queued goes to the driver while it stops; afterwards the queue is held.
+    with deliveries.stopping(session_id):
+        processes.stop(session_id)
     store.update_session(session_id, status="stopped")
     bus.publish(session_id, {"type": "status", "state": "stopped", "detail": "Agent process stopped", "running": False})
     return session_runtime_view(store.get_session(session_id))

@@ -12,6 +12,7 @@ import { attachmentChip } from '../attachments/AttachMenu'
 import { useChat } from './context'
 import { inputPath, viewerKind } from './paths'
 import { showFileInViewer } from './tools'
+import { readableAnswer } from './conversation'
 
 // ------------------------------------------------------------ long text
 // Literal class names so Tailwind generates them.
@@ -262,12 +263,14 @@ export const TaskMessage = memo(function TaskMessage({ block }) {
 /** The agent's words. `final` marks the closing answer of a turn, which gets copy and time actions. */
 export const Prose = memo(function Prose({ block, final = false }) {
   const [copied, copy] = useCopy()
+  // An answer that ends in a structured question shows it as text, not as a JSON code block.
+  const text = useMemo(() => readableAnswer(block.text), [block.text])
   return (
     <div className="group/prose">
-      <Markdown>{block.text}</Markdown>
+      <Markdown>{text}</Markdown>
       {final ? (
         <div className="-ml-1 mt-1 flex h-6 items-center gap-1 opacity-0 transition-opacity group-hover/prose:opacity-100 focus-within:opacity-100">
-          <IconButton icon={copied ? Check : Copy} label={copied ? 'Copied' : 'Copy'} size="xs" onClick={() => copy(block.text)} />
+          <IconButton icon={copied ? Check : Copy} label={copied ? 'Copied' : 'Copy'} size="xs" onClick={() => copy(text)} />
           {block.at ? <span className="text-xs text-faint">{formatTime(block.at)}</span> : null}
         </div>
       ) : null}

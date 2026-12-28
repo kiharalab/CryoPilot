@@ -1,7 +1,10 @@
 """JSON-lines protocol shared by the agent drivers and the app server.
 
 Server -> driver (stdin, one JSON object per line):
-    {"op": "message", "content": "..."}     append a user turn and run the agent
+    {"op": "message", "content": "...", "delivery_id"?: "..."}
+                                              append a user turn and run the agent
+    {"op": "steer", "content": "...", "delivery_id": "..."}
+                                              add a user message to the running turn (read at once)
     {"op": "shutdown"}                        exit cleanly after the current turn
     {"op": "pause", "detail": "..."}          hold the next model request (read at once, even during a turn)
     {"op": "resume"}                          let model requests go again
@@ -12,17 +15,33 @@ Driver -> server (stdout, one JSON object per line):
     {"event": "status", "state": "...", "detail": "..."}
     {"event": "session", "harness_session_id": "..."}          once the harness session exists
     {"event": "scope", "project_uid": "...", "workspace_uid": "..."}   (reconstruction)
-    {"event": "user_turn_accepted"}                             a message was taken up
+    {"event": "user_turn_accepted", "delivery_id"?: "..."}     a message was saved and taken up
+    {"event": "steer_accepted", "delivery_id": "..."}          a steer was saved into the running turn
     {"event": "reasoning" | "answer", "text": "...", "parent"?: "..."}            (modeling)
     {"event": "tool_call", "name": "...", "call_id": "...", "arguments": {...}, "parent"?: "..."}  (modeling)
     {"event": "tool_output", "name": "...", "call_id": "...", "text": "...", "images": [...], "ok": true,
      "parent"?: "..."}                                          (modeling)
     {"event": "usage", "model": "...", "input_tokens": 0, "cached_tokens": 0, "cache_write_tokens": 0,
      "cache_write_long_tokens": 0, "output_tokens": 0}          after each model response
-    {"event": "turn_end", "outcome": "completed" | "interrupted" | "error"}
+    {"event": "turn_end", "outcome": "completed" | "interrupted" | "error",
+     "question"?: {"prompt": "...", "options": ["...", ...]}}
+                                                                question: see agent_question.py
     {"event": "app_request", "id": "...", "kind": "...", "payload": {...}}
                                                                 (modeling) a panel function asks the app
     {"event": "error", "message": "..."}
+
+Deliveries: a message's user item and its ``delivery_id`` are saved in one
+transaction before ``user_turn_accepted``. If the server resends that ID after
+a crash, the driver reuses the saved user item. Modeling can continue an
+untouched submission that has no model response yet. Otherwise the driver
+emits ``user_turn_accepted`` (``"duplicate": true``) and ``turn_end`` without a run.
+
+Steering: a steer is taken only at a safe point of the running turn, before
+the root agent's next model request (never inside a sub-agent, never between
+a tool call and its output). It is saved, then ``steer_accepted`` is sent. A
+steer that arrives while no turn runs, or that the turn ends before taking,
+is dropped without an event; the server sends it again as a message. A steer
+whose ``delivery_id`` is already saved is acknowledged again and not saved.
 
 ``parent`` is the ``call_id`` of the step a modeling event belongs to: the
 ``run_code`` call whose code ran a function, or the ``rlm`` step whose
@@ -139,19 +158,63 @@ class AppRequestError(RuntimeError):
     """The app answered an app_request with an error."""
 
 
+class SteerInbox:
+    """Steer messages for the running turn, filled by the stdin reader.
+
+    The driver opens the inbox once the turn's user message is saved and
+    closes it before it sends ``turn_end``. A steer that arrives while the
+    inbox is closed, or is still waiting when it closes, is dropped: the
+    server sends it again as a message. Because stdin is read in order, a
+    steer sent during one turn can never be taken by a later one.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._open = False
+        self._waiting: list[dict[str, str]] = []
+
+    def open(self) -> None:
+        with self._lock:
+            self._open, self._waiting = True, []
+
+    def close(self) -> list[dict[str, str]]:
+        """Stop taking steers; return the ones that were not taken."""
+
+        with self._lock:
+            dropped, self._open, self._waiting = self._waiting, False, []
+        return dropped
+
+    def add(self, command: dict[str, Any]) -> bool:
+        content = str(command.get("content") or "").strip()
+        delivery_id = str(command.get("delivery_id") or "").strip()
+        with self._lock:
+            if not self._open or not content or not delivery_id:
+                return False
+            self._waiting.append({"content": content, "delivery_id": delivery_id})
+            return True
+
+    def take(self) -> list[dict[str, str]]:
+        """The waiting steers, oldest first; the inbox stays open."""
+
+        with self._lock:
+            taken, self._waiting = self._waiting, []
+        return taken
+
+
 class CommandReader:
     """Background reader that turns stdin lines into a queue of commands.
 
-    Pause and resume go straight to the gate, because the queue is read only
-    between turns. With ``stamp``, each queued command gets ``received_at``,
-    the ``time.monotonic()`` when it was read.
+    Pause and resume go straight to the gate, and steers to the steer inbox,
+    because the queue is read only between turns. With ``stamp``, each queued
+    command gets ``received_at``, the ``time.monotonic()`` when it was read.
     """
 
     def __init__(self, gate: RunGate | None = None, *, stamp: bool = False,
-                 replies: AppRequests | None = None) -> None:
+                 replies: AppRequests | None = None, steers: SteerInbox | None = None) -> None:
         self._gate = gate
         self._stamp = stamp
         self._replies = replies
+        self._steers = steers
         self.queue: queue.Queue[dict[str, Any] | None] = queue.Queue()
         self._thread = threading.Thread(target=self._run, name="stdin-reader", daemon=True)
         self._thread.start()
@@ -173,6 +236,10 @@ class CommandReader:
                 self._gate.resume()
             elif self._replies is not None and command.get("op") == "app_reply":
                 self._replies.deliver(command)
+            elif command.get("op") == "steer":
+                # Without an inbox (or while it is closed) a steer is dropped.
+                if self._steers is not None:
+                    self._steers.add(command)
             else:
                 if self._stamp:
                     command["received_at"] = time.monotonic()

@@ -146,6 +146,12 @@ class AgentEngine:
     _record_response_events = None
     _shielded = staticmethod(nullcontext)
     reasoning = None
+    # Steering from the app. ``steer_source()`` returns the user messages that
+    # arrived for the running turn, as [{"content", "delivery_id"}];
+    # ``steer_accepted(delivery_id)`` is called once one is saved. Both stay
+    # None outside the app.
+    steer_source = None
+    steer_accepted = None
 
     def _agent_request(self, messages):
         request = dict(model=self.model, input=messages, tools=self.tools, parallel_tool_calls=False)
@@ -159,9 +165,16 @@ class AgentEngine:
 
     def _run_frame(self, frame: AgentFrame):
         while True:
+            root = frame.kind == "root"
+            at_limit = root and self.max_turns is not None and frame.model_turns >= self.max_turns
+            if root and not at_limit:
+                # The only safe point for steering: every earlier tool call has
+                # its output saved and the next root request is not sent yet.
+                # A turn at its limit takes none, so none is accepted unanswered.
+                self._take_steers(frame)
             self._compact(frame)
-            if frame.kind == "root":
-                if self.max_turns is not None and frame.model_turns >= self.max_turns:
+            if root:
+                if at_limit:
                     raise TurnLimitReached(
                         f"The agent made {self.max_turns} model requests for this message, the limit set by "
                         "MODELING_MAX_TURNS, and stopped. Send a message to let it continue.", limit=self.max_turns)
@@ -170,6 +183,24 @@ class AgentEngine:
             if not calls:
                 return response
             self._run_tools(frame, calls, turn_id)
+
+    def _take_steers(self, frame: AgentFrame):
+        """Save each waiting steer as a user message of the root conversation."""
+        if self.steer_source is None:
+            return
+        for steer in self.steer_source():
+            delivery_id = steer["delivery_id"]
+            # Saving and acknowledging belong together; a Stop between them is
+            # still safe, because the app checks the store before sending again.
+            with self._shielded():
+                if not self._delivery_saved(delivery_id):
+                    message = {"role": "user", "content": steer["content"]}
+                    self._append_root([message], "steer", frame, delivery_id=delivery_id)
+                if self.steer_accepted is not None:
+                    self.steer_accepted(delivery_id)
+
+    def _delivery_saved(self, delivery_id) -> bool:
+        return self.store is not None and self.store.has_delivery(self.session_id, delivery_id)
 
     def _request(self, frame: AgentFrame, summary_request=None, *, retry=True):
         """Reserve, send and commit one attempt. Only model calls can dispatch tools."""
